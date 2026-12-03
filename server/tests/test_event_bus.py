@@ -73,3 +73,12 @@ def test_async_subscriber_runs():
 
     asyncio.run(main())                             # start async mode and run main()
     assert received == ["async hello"]              # CHECK: the async function did run
+
+def test_unsubscribed_handler_gets_nothing():
+    """After unsubscribe, a handler no longer receives messages (used when the hub shuts down)."""
+    bus = EventBus()                          # a fresh bus just for this test
+    received = []                             # collects what the handler gets
+    bus.subscribe("test", received.append)    # join the channel
+    bus.unsubscribe("test", received.append)  # then leave it
+    bus.publish("test", "hello")              # post a message
+    assert received == []                     # nothing arrived, because we left

@@ -172,3 +172,34 @@ def test_replay_api():
     assert len(data["readings"]) == 1
     assert data["readings"][0]["ts"] == 2000
     assert data["readings"][0]["temperature"] == 22.0
+
+
+# WP9 integration (3 Dec): a dangerous UDP packet must turn its room DANGER on the dashboard
+def test_dangerous_packet_turns_room_danger_on_dashboard(monkeypatch):
+    monkeypatch.setattr(web_server, "latest_readings", {})   # start with no stored readings
+    monkeypatch.setenv("UDP_PORT", "0")                      # let the OS pick a free UDP port for the test
+
+    with TestClient(app) as test_client:                      # "with" runs the lifespan, so registry + engine are created
+        udp_port = app.state.udp_transport.get_extra_info("sockname")[1]   # the port the receiver actually got
+
+        with test_client.websocket_connect("/ws") as websocket:
+            snapshot = websocket.receive_json()
+            assert snapshot["levels"]["A"] == "SAFE"          # real levels from the engine, every room starts SAFE
+            assert snapshot["levels"]["EXIT1"] == "SAFE"
+
+            message = Message(
+                device_name="GAS-TEST",
+                mac_address=0xAABBCCDDEE01,                   # this MAC is mapped to room A in config/blueprint.json
+                content_type=ContentType.INFORMATION,
+                content=Information(natrual_gas=20.0, status=2)   # natural gas 20 is above the DANGER threshold (15)
+            )
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+                sender.sendto(message.to_bytes(), ("127.0.0.1", udp_port))
+
+            assert websocket.receive_json()["type"] == "reading"   # first the raw reading arrives (as before)
+
+            hazard = websocket.receive_json()                  # then the hazard engine's verdict
+            assert hazard["type"] == "hazard"
+            assert hazard["room"] == "A"
+            assert hazard["level"] == "DANGER"
+            assert "natural gas" in hazard["reason"]

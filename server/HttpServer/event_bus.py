@@ -21,6 +21,12 @@ class EventBus:
 
 
 
+    #Leaving a channel (used when the hub shuts down, so old handlers don't pile up)
+    def unsubscribe(self, channel, handler):
+        handlers = self._subscribers.get(channel, [])   #the list of functions on this channel (empty list if none)
+        if handler in handlers:                          #only remove it if it actually joined
+            handlers.remove(handler)                     #take it off the list, so it gets no more messages
+
     #Posting to a channel
     def publish(self, channel, data=None):
         for handler in list(self._subscribers.get(channel, [])): 
