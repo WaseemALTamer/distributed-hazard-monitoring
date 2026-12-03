@@ -6,7 +6,10 @@ from pathlib import Path       # helps build folder paths
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from packet_guard import check_and_decode   # checks a packet: clean reading, or None if bad
-from event_bus import bus                   # the hub's shared message channel
+try:                                              # first try the full name, the same way Hemish's node_registry does
+    from server.HttpServer.event_bus import bus   # the hub's shared message channel (full module name)
+except ImportError:                               # if the full name can't be found (e.g. code run from inside this folder)
+    from event_bus import bus                     # fall back to the short name
 
 
 class UDPReceiver(asyncio.DatagramProtocol):

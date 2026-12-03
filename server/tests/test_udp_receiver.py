@@ -96,7 +96,7 @@ async def test_udp_receiver_socket():
 
 # NEW: every good reading is also shared on the event bus, with the sender's IP
 def test_reading_is_published_on_event_bus():
-    from event_bus import bus                       # the same bus the receiver uses
+    from server.HttpServer.event_bus import bus   # the same bus the receiver uses (full name, matching the 3 Dec fix)
     published = []                                  # collects what arrives on the bus
     bus.subscribe("packet.received", published.append)   # listen on the channel
 
@@ -121,3 +121,11 @@ def test_bad_packet_is_ignored():
     receiver = UDPReceiver(received_readings.append)
     receiver.datagram_received(b"junk", ("127.0.0.1", 39394))   # not a real packet
     assert received_readings == []                  # nothing was passed on
+
+
+def test_receiver_and_registry_share_one_bus():
+    """Integration check: the UDP receiver and Hemish's node registry must use the SAME event bus,
+    otherwise the registry never hears about any packets (the 'two buses' bug found on 3 Dec)."""
+    from server.HttpServer.udp_receiver import bus as receiver_bus   # the bus the receiver publishes readings on
+    from server.HttpServer.node_registry import _get_default_bus     # Hemish's helper that finds the bus the registry listens on
+    assert receiver_bus is _get_default_bus()                        # pass only if both are the very same object
