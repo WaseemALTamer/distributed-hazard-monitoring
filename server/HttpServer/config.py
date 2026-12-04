@@ -10,6 +10,11 @@ UDP_PORT = 39394
 HTTP_PORT = 8000
 BLUEPRINT_PATH = Path(__file__).resolve().parents[2] / "config" / "blueprint.json"
 
+# WP7 storage: SQLite database on the hub, never committed (see .gitignore)
+import os
+DB_PATH = Path(os.getenv("HUB_DB_PATH", Path(__file__).resolve().parents[2] / "data" / "hub.sqlite3"))
+RETENTION_DAYS = 30.0   # readings older than this are deleted at start-up (Data Management Plan)
+
 # Node registry configuration
 UNASSIGNED_ROOM = "UNASSIGNED"
 OFFLINE_CHECK_INTERVAL_S = 5.0

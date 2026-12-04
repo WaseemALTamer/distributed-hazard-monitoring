@@ -13,6 +13,7 @@ from fastapi import (
     WebSocketDisconnect,
     HTTPException
 )
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from server.HttpServer.udp_receiver import start_udp_receiver
@@ -20,6 +21,9 @@ from server.HttpServer.event_bus import bus                 # the hub's shared m
 from server.HttpServer.node_registry import NodeRegistry    # Hemish's WP3: tracks nodes and maps them to rooms
 from server.HttpServer.hazard_engine import HazardEngine    # Hemish's WP3: works out SAFE/WARNING/DANGER per room
 from server.HttpServer import config                        # Hemish's settings (blueprint path etc.)
+from server.HttpServer.routing import find_route            # WP4: Dijkstra evacuation routing
+from server.HttpServer.storage import ReadingStore          # WP7: SQLite recording of every reading
+from server.HttpServer.command_sender import CommandSender  # hub -> node SetDeviceStatus commands
 
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -49,12 +53,24 @@ manager = ConnectionManager()
 # Keep the most recent reading from each device
 latest_readings: dict[str, dict] = {}
 
-# The hazard engine for the running hub (set when the hub starts, used by the WebSocket snapshot)
+# The hazard engine for the running hub (set when the hub starts, used by the WebSocket snapshot and routing)
 hazard_engine: HazardEngine | None = None
+
+# The reading store (set when the hub starts; tests can replace it)
+store: ReadingStore | None = None
+
+
+def current_levels() -> dict[str, str]:
+    """
+    Room hazard levels from the hazard engine, the single source of truth
+    for the dashboard, the node warnings and the evacuation route.
+    """
+    return dict(hazard_engine.room_levels) if hazard_engine else {}
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global hazard_engine, store
     pending_tasks = set()
 
     def on_sensor_reading(reading: dict):
@@ -70,6 +86,7 @@ async def lifespan(app: FastAPI):
         pending_tasks.add(task)
         task.add_done_callback(pending_tasks.discard)
 
+    # Nodes and the simulator broadcast on port 39394
     udp_port = int(os.getenv("UDP_PORT", "39394"))
 
     transport, protocol = await start_udp_receiver(
@@ -81,10 +98,19 @@ async def lifespan(app: FastAPI):
     app.state.udp_transport = transport
 
     # --- WP9 integration: join Hemish's registry and hazard engine to the running hub ---
-    global hazard_engine                                              # we're setting the module-level variable above
     registry = NodeRegistry(bus=bus, blueprint=config.BLUEPRINT_PATH)  # listens to packet.received, publishes reading.updated
     hazard_engine = HazardEngine(bus=bus, blueprint=config.BLUEPRINT_PATH)  # listens to reading.updated, publishes hazard.changed
     await registry.start_monitoring()                                 # start the 5-second offline check in the background
+
+    # WP7: record every reading and every level change
+    store = ReadingStore(config.DB_PATH, bus=bus, retention_days=config.RETENTION_DAYS)
+
+    # Hub -> node: send the hazard engine's neighbour warnings to the real nodes
+    def node_ip(mac: str):
+        record = registry.nodes.get(mac)
+        return record.get("ip") if record else None
+
+    sender = CommandSender(bus=bus, lookup_ip=node_ip, transport=transport, port=udp_port)
 
     async def on_hazard_changed(event: dict):                         # runs every time a room's level changes
         await manager.broadcast({                                     # send it to every open dashboard
@@ -94,7 +120,23 @@ async def lifespan(app: FastAPI):
             "reason": event["reason"],                                # why (e.g. "natural gas above threshold")
         })
 
+    async def on_node_status(event: dict, online: bool):
+        await manager.broadcast({
+            "type": "node",
+            "mac": event.get("mac"),
+            "room": event.get("room"),
+            "online": online,
+        })
+
+    async def on_offline(event: dict):
+        await on_node_status(event, False)
+
+    async def on_online(event: dict):
+        await on_node_status(event, True)
+
     bus.subscribe("hazard.changed", on_hazard_changed)                # forward every level change to the dashboard
+    bus.subscribe("node.offline", on_offline)
+    bus.subscribe("node.online", on_online)
 
     try:
         yield
@@ -107,6 +149,11 @@ async def lifespan(app: FastAPI):
         bus.unsubscribe("packet.received", registry.on_packet_received)
         bus.unsubscribe("reading.updated", hazard_engine.on_reading_updated)
         bus.unsubscribe("hazard.changed", on_hazard_changed)
+        bus.unsubscribe("node.offline", on_offline)
+        bus.unsubscribe("node.online", on_online)
+        sender.close()
+        store.close()
+        store = None
 
         if pending_tasks:
             await asyncio.gather(
@@ -136,12 +183,28 @@ def get_nodes():
 
 @app.get("/api/blueprint")
 def get_blueprint():
-    blueprint_path = Path("config/blueprint.json")
-
-    with open(blueprint_path, "r") as file:
+    with open(config.BLUEPRINT_PATH, "r") as file:
         blueprint = json.load(file)
 
     return blueprint
+
+
+@app.get("/api/route")
+def get_route(start: str = Query(alias="from")):
+    """
+    Cheapest route from a room to an exit that avoids DANGER rooms,
+    calculated with Dijkstra's algorithm on the building blueprint,
+    using the hazard engine's room levels.
+    """
+    blueprint = get_blueprint()
+
+    if start not in (blueprint.get("rooms") or {}):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Unknown room '{start}'"
+        )
+
+    return find_route(blueprint, start, current_levels())
 
 
 @app.get("/api/history")
@@ -150,34 +213,33 @@ def get_history(
     from_time: float | None = Query(default=None, alias="from"),
     to_time: float | None = Query(default=None, alias="to")
 ):
-    # Sample history until the database is connected
-    history = [
-        {
-            "room": "A",
-            "ts": 1000,
-            "temperature": 21.5,
-            "humidity": 40.0
-        },
-        {
-            "room": "A",
-            "ts": 2000,
-            "temperature": 22.0,
-            "humidity": 42.0
-        },
-        {
-            "room": "B",
-            "ts": 1500,
-            "temperature": 23.0,
-            "humidity": 45.0
-        }
-    ]
+    """Recorded readings for one room, oldest first (WP7)."""
+    if store is None:
+        return []
 
-    return [
-        reading for reading in history
-        if reading["room"] == room
-        and (from_time is None or reading["ts"] >= from_time)
-        and (to_time is None or reading["ts"] <= to_time)
-    ]
+    return store.history(room, from_time, to_time)
+
+
+@app.get("/api/hazard-events")
+def get_hazard_events(room: str | None = None):
+    """Every recorded room level change, for reconstructing an incident."""
+    if store is None:
+        return []
+
+    return store.hazard_events(room)
+
+
+@app.get("/api/export", response_class=PlainTextResponse)
+def export_csv(room: str | None = None):
+    """CSV export of recorded readings (Data Management Plan)."""
+    if store is None:
+        raise HTTPException(status_code=503, detail="Storage is not running")
+
+    return PlainTextResponse(
+        store.export_csv(room),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=dhm_readings.csv"},
+    )
 
 
 class ReplayRequest(BaseModel):
@@ -216,7 +278,7 @@ async def websocket_endpoint(websocket: WebSocket):
             "type": "snapshot",
             "blueprint": get_blueprint(),
             "nodes": get_nodes(),
-            "levels": dict(hazard_engine.room_levels) if hazard_engine else {}   # real room levels from the hazard engine
+            "levels": current_levels()   # real room levels from the hazard engine
         })
 
         while True:

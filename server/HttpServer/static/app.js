@@ -42,6 +42,9 @@ let currentBlueprint = null;
 let selectedRoom = new URLSearchParams(window.location.search).get("room");
 let historyRequestId = 0;
 
+let currentRoute = null;
+let routeRequestId = 0;
+
 let replayReadings = [];
 let replayIndex = 0;
 let replayRequestId = 0;
@@ -557,6 +560,30 @@ function renderFloorPlan(blueprint) {
         }
     }
 
+    const route =
+        currentRoute?.found && currentRoute.start === selectedRoom
+            ? currentRoute.path
+            : [];
+
+    for (let i = 0; i < route.length - 1; i++) {
+        const start = roomPositions.get(route[i]);
+        const end = roomPositions.get(route[i + 1]);
+
+        if (!start || !end) {
+            continue;
+        }
+
+        svg.appendChild(
+            svgElement("line", {
+                x1: start.x,
+                y1: start.y,
+                x2: end.x,
+                y2: end.y,
+                class: "floor-route"
+            })
+        );
+    }
+
     for (const [id, room] of roomPositions) {
         const level = getRoomLevel(id);
         const colours = roomColours[level];
@@ -679,6 +706,10 @@ function renderFloorPlan(blueprint) {
 
     floorPlan.appendChild(selectionLabel);
 
+    if (selectedRoom && rooms[selectedRoom]) {
+        floorPlan.appendChild(renderRouteMessage(rooms));
+    }
+
     floorPlan.appendChild(
         createElement(
             "p",
@@ -686,6 +717,70 @@ function renderFloorPlan(blueprint) {
             "Colours show reported room levels. Connection weights are not verified distances. Not to scale."
         )
     );
+}
+
+function renderRouteMessage(rooms) {
+    const roomName = id => rooms[id]?.name || id;
+
+    if (!currentRoute || currentRoute.start !== selectedRoom) {
+        return createElement("p", "route-message", "Calculating route to the nearest safe exit...");
+    }
+
+    if (!currentRoute.found) {
+        return createElement(
+            "p",
+            "route-message route-none",
+            `NO SAFE ROUTE: ${currentRoute.reason || "no exit can be reached"}. Stay put and follow staff or emergency service instructions.`
+        );
+    }
+
+    let text = `Suggested route: ${currentRoute.path.map(roomName).join(" → ")}`;
+
+    if (currentRoute.warnings?.length) {
+        text += ` (passes WARNING: ${currentRoute.warnings.map(roomName).join(", ")})`;
+    }
+
+    text += ". Advisory only; this prototype is not a certified alarm system.";
+
+    return createElement("p", "route-message route-found", text);
+}
+
+async function loadRoute() {
+    const requestId = ++routeRequestId;
+    const start = selectedRoom;
+
+    if (!start || !currentBlueprint?.rooms?.[start]) {
+        currentRoute = null;
+        return;
+    }
+
+    let route;
+
+    try {
+        const response = await fetch(
+            `/api/route?from=${encodeURIComponent(start)}`
+        );
+
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        route = await response.json();
+    } catch {
+        route = {
+            found: false,
+            path: [],
+            reason: "the route could not be calculated (hub unreachable)"
+        };
+    }
+
+    // Ignore answers to older requests
+    if (requestId !== routeRequestId || !currentBlueprint) {
+        return;
+    }
+
+    currentRoute = { ...route, start };
+    renderFloorPlan(currentBlueprint);
 }
 
 function refreshBuilding() {
@@ -696,6 +791,9 @@ function refreshBuilding() {
     renderRooms(currentBlueprint);
     renderFloorPlan(currentBlueprint);
     renderDangerBanner();
+
+    // Recalculate the evacuation route whenever the building changes
+    loadRoute();
 }
 
 function updateSensor(reading) {

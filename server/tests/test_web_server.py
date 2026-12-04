@@ -5,8 +5,19 @@ from fastapi.testclient import TestClient
 from generated.protocol import Message, Information, ContentType
 from server.HttpServer import web_server
 
+from server.HttpServer.storage import ReadingStore
+
 app = web_server.app
 client = TestClient(app)
+
+
+def seeded_store():
+    """The same three sample readings the endpoint used to hard-code, now stored in SQLite (WP7)."""
+    store = ReadingStore(":memory:")
+    store.add_reading({"mac": "02:00:00:00:00:01", "room": "A", "ts": 1000, "temperature": 21.5, "humidity": 40.0})
+    store.add_reading({"mac": "02:00:00:00:00:01", "room": "A", "ts": 2000, "temperature": 22.0, "humidity": 42.0})
+    store.add_reading({"mac": "02:00:00:00:00:02", "room": "B", "ts": 1500, "temperature": 23.0, "humidity": 45.0})
+    return store
 
 
 def test_get_nodes(monkeypatch):
@@ -48,7 +59,8 @@ def test_get_blueprint():
     assert data["rooms"]["EXIT1"]["exit"] is True
 
 
-def test_get_history():
+def test_get_history(monkeypatch):
+    monkeypatch.setattr(web_server, "store", seeded_store())
     response = client.get("/api/history?room=A")
     assert response.status_code == 200
 
@@ -57,7 +69,8 @@ def test_get_history():
     assert all(reading["room"] == "A" for reading in data)
 
 
-def test_get_history_time_range():
+def test_get_history_time_range(monkeypatch):
+    monkeypatch.setattr(web_server, "store", seeded_store())
     response = client.get("/api/history?room=A&from=1500&to=2500")
     assert response.status_code == 200
 
@@ -154,7 +167,8 @@ def test_udp_to_websocket_integration(monkeypatch):
             assert nodes[0]["humidity"] == 58.0
 
 
-def test_replay_api():
+def test_replay_api(monkeypatch):
+    monkeypatch.setattr(web_server, "store", seeded_store())
     response = client.post(
         "/api/replay",
         json={
