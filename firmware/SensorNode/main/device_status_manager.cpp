@@ -13,6 +13,7 @@
 #include "sequence_normal.h"
 #include "sequence_danger.h"
 #include "sequence_boot.h"
+#include "sequence_warning.h"
 
 
 
@@ -51,6 +52,11 @@ namespace DeviceStatusManager{
                 SequenceDanger::init();
                 break;
             }
+            case DEVICE_STATUS_WARNING:{
+                // sent by the hub to nodes next to a room in DANGER
+                SequenceWarning::init();
+                break;
+            }
             case DEVICE_STATUS_NETWORK_ERROR:{
                 SequenceWifiConnecting::init();
                 break;
@@ -66,6 +72,9 @@ namespace DeviceStatusManager{
 
 
     void network_set_status(SetDeviceStatus content, IPAddress senderIP, uint16_t senderPort){
+        // a node that has latched DANGER itself must not be downgraded by the
+        // hub's neighbour WARNING for another room (R-SEQ-4: DANGER latches)
+        if (content.status == DEVICE_STATUS_WARNING && current_state == DEVICE_STATUS_DANGER) return;
         set_status(content.status);
     }
 
