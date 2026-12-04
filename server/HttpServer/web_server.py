@@ -16,6 +16,7 @@ from fastapi import (
 from pydantic import BaseModel
 
 from server.HttpServer.udp_receiver import start_udp_receiver
+from server.HttpServer.routing import compute_room_levels, find_route
 
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -45,25 +46,45 @@ manager = ConnectionManager()
 # Keep the most recent reading from each device
 latest_readings: dict[str, dict] = {}
 
+# Last hazard level sent to the dashboards for each room
+room_levels: dict[str, str] = {}
+
+
+def current_levels() -> dict[str, str]:
+    """Room hazard levels worked out from the latest node readings."""
+    return compute_room_levels(get_blueprint(), latest_readings.values())
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     pending_tasks = set()
 
-    def on_sensor_reading(reading: dict):
-        latest_readings[reading["mac_address"]] = reading
-
-        task = asyncio.create_task(
-            manager.broadcast({
-                "type": "reading",
-                **reading
-            })
-        )
-
+    def send(message: dict):
+        task = asyncio.create_task(manager.broadcast(message))
         pending_tasks.add(task)
         task.add_done_callback(pending_tasks.discard)
 
-    udp_port = int(os.getenv("UDP_PORT", "5005"))
+    def on_sensor_reading(reading: dict):
+        latest_readings[reading["mac_address"]] = reading
+
+        send({
+            "type": "reading",
+            **reading
+        })
+
+        # Tell the dashboards about any room whose hazard level changed,
+        # so they redraw the map and recalculate the evacuation route
+        for room, level in current_levels().items():
+            if room_levels.get(room) != level:
+                room_levels[room] = level
+                send({
+                    "type": "hazard",
+                    "room": room,
+                    "level": level
+                })
+
+    # Nodes and the simulator broadcast on port 39394
+    udp_port = int(os.getenv("UDP_PORT", "39394"))
 
     transport, protocol = await start_udp_receiver(
         on_sensor_reading,
@@ -112,6 +133,23 @@ def get_blueprint():
         blueprint = json.load(file)
 
     return blueprint
+
+
+@app.get("/api/route")
+def get_route(start: str = Query(alias="from")):
+    """
+    Cheapest route from a room to an exit that avoids DANGER rooms,
+    calculated with Dijkstra's algorithm on the building blueprint.
+    """
+    blueprint = get_blueprint()
+
+    if start not in (blueprint.get("rooms") or {}):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Unknown room '{start}'"
+        )
+
+    return find_route(blueprint, start, current_levels())
 
 
 @app.get("/api/history")
@@ -186,7 +224,7 @@ async def websocket_endpoint(websocket: WebSocket):
             "type": "snapshot",
             "blueprint": get_blueprint(),
             "nodes": get_nodes(),
-            "levels": {"A": "SAFE"}
+            "levels": current_levels()
         })
 
         while True:
