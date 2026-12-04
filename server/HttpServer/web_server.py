@@ -16,6 +16,10 @@ from fastapi import (
 from pydantic import BaseModel
 
 from server.HttpServer.udp_receiver import start_udp_receiver
+from server.HttpServer.event_bus import bus                 # the hub's shared message channel (same one the receiver uses)
+from server.HttpServer.node_registry import NodeRegistry    # Hemish's WP3: tracks nodes and maps them to rooms
+from server.HttpServer.hazard_engine import HazardEngine    # Hemish's WP3: works out SAFE/WARNING/DANGER per room
+from server.HttpServer import config                        # Hemish's settings (blueprint path etc.)
 
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -45,13 +49,16 @@ manager = ConnectionManager()
 # Keep the most recent reading from each device
 latest_readings: dict[str, dict] = {}
 
+# The hazard engine for the running hub (set when the hub starts, used by the WebSocket snapshot)
+hazard_engine: HazardEngine | None = None
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     pending_tasks = set()
 
     def on_sensor_reading(reading: dict):
-        latest_readings[reading["mac_address"]] = reading
+        latest_readings[reading["mac"]] = reading
 
         task = asyncio.create_task(
             manager.broadcast({
@@ -63,7 +70,7 @@ async def lifespan(app: FastAPI):
         pending_tasks.add(task)
         task.add_done_callback(pending_tasks.discard)
 
-    udp_port = int(os.getenv("UDP_PORT", "5005"))
+    udp_port = int(os.getenv("UDP_PORT", "39394"))
 
     transport, protocol = await start_udp_receiver(
         on_sensor_reading,
@@ -73,10 +80,33 @@ async def lifespan(app: FastAPI):
 
     app.state.udp_transport = transport
 
+    # --- WP9 integration: join Hemish's registry and hazard engine to the running hub ---
+    global hazard_engine                                              # we're setting the module-level variable above
+    registry = NodeRegistry(bus=bus, blueprint=config.BLUEPRINT_PATH)  # listens to packet.received, publishes reading.updated
+    hazard_engine = HazardEngine(bus=bus, blueprint=config.BLUEPRINT_PATH)  # listens to reading.updated, publishes hazard.changed
+    await registry.start_monitoring()                                 # start the 5-second offline check in the background
+
+    async def on_hazard_changed(event: dict):                         # runs every time a room's level changes
+        await manager.broadcast({                                     # send it to every open dashboard
+            "type": "hazard",                                         # app.js looks for type "hazard"
+            "room": event["room"],                                    # which room changed
+            "level": event["new_level"],                              # the engine calls it new_level; app.js wants level
+            "reason": event["reason"],                                # why (e.g. "natural gas above threshold")
+        })
+
+    bus.subscribe("hazard.changed", on_hazard_changed)                # forward every level change to the dashboard
+
     try:
         yield
     finally:
         transport.close()
+
+        # Shut down the WP3 parts cleanly and take them off the bus,
+        # so restarting the hub (or running tests) never leaves old copies listening
+        await registry.stop_monitoring()
+        bus.unsubscribe("packet.received", registry.on_packet_received)
+        bus.unsubscribe("reading.updated", hazard_engine.on_reading_updated)
+        bus.unsubscribe("hazard.changed", on_hazard_changed)
 
         if pending_tasks:
             await asyncio.gather(
@@ -186,7 +216,7 @@ async def websocket_endpoint(websocket: WebSocket):
             "type": "snapshot",
             "blueprint": get_blueprint(),
             "nodes": get_nodes(),
-            "levels": {"A": "SAFE"}
+            "levels": dict(hazard_engine.room_levels) if hazard_engine else {}   # real room levels from the hazard engine
         })
 
         while True:
