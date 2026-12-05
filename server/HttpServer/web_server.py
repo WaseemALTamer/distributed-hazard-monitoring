@@ -254,6 +254,77 @@ def export_csv(room: str | None = None):
     )
 
 
+class DeviceAssignment(BaseModel):
+    mac: str
+    room: str | None = None     # None takes the node out of every room
+
+
+def normalise_mac(mac: str) -> str:
+    """'020000000009', '02-00-00-00-00-09' and '02:00:00:00:00:09' all become 02:00:00:00:00:09."""
+    digits = "".join(ch for ch in mac if ch.isalnum()).upper()
+    if len(digits) != 12 or any(ch not in "0123456789ABCDEF" for ch in digits):
+        raise HTTPException(status_code=400, detail=f"'{mac}' is not a MAC address")
+    return ":".join(digits[i:i + 2] for i in range(0, 12, 2))
+
+
+def format_blueprint(blueprint: dict) -> str:
+    """JSON in the blueprint's hand-written layout: one room, connection or device per line."""
+    newline = "\n"
+
+    def block(name, items, opener, closer):
+        lines = ("," + newline).join(f"    {item}" for item in items)
+        return f'  "{name}": {opener}{newline}{lines}{newline}  {closer}'
+
+    rooms = [f"{json.dumps(k)}: {json.dumps(v).replace('{', '{ ').replace('}', ' }')}"
+             for k, v in (blueprint.get("rooms") or {}).items()]
+    connections = [json.dumps(c) for c in blueprint.get("connections") or []]
+    devices = [f"{json.dumps(k)}: {json.dumps(v)}" for k, v in (blueprint.get("devices") or {}).items()]
+
+    parts = [block("rooms", rooms, "{", "}"), block("connections", connections, "[", "]"),
+             block("devices", devices, "{", "}")]
+    extra = {k: v for k, v in blueprint.items() if k not in ("rooms", "connections", "devices")}
+    parts += [f"  {json.dumps(k)}: {json.dumps(v)}" for k, v in extra.items()]
+    return "{" + newline + ("," + newline).join(parts) + newline + "}" + newline
+
+
+@app.post("/api/devices")
+async def assign_device(request: DeviceAssignment):
+    """
+    Place a node in a room from the dashboard. The blueprint file is updated so
+    the placement survives a restart, the registry and hazard engine use it from
+    the node's next reading, and every open dashboard gets the new blueprint.
+    """
+    mac = normalise_mac(request.mac)
+    blueprint = get_blueprint()
+    rooms = blueprint.get("rooms") or {}
+
+    if request.room is not None:
+        if request.room not in rooms:
+            raise HTTPException(status_code=404, detail=f"Unknown room '{request.room}'")
+        if rooms[request.room].get("exit"):
+            raise HTTPException(status_code=400, detail="A node cannot be placed in an exit")
+
+    devices = {
+        existing: room
+        for existing, room in (blueprint.get("devices") or {}).items()
+        if "".join(ch for ch in existing if ch.isalnum()).upper() != mac.replace(":", "")
+    }
+    if request.room is not None:
+        devices[mac] = request.room
+    blueprint["devices"] = devices
+
+    with open(config.BLUEPRINT_PATH, "w", encoding="utf-8") as file:
+        file.write(format_blueprint(blueprint))
+
+    if registry is not None:
+        registry.assign_device(mac, request.room)
+    if hazard_engine is not None:
+        hazard_engine.assign_device(mac, request.room)
+
+    await manager.broadcast({"type": "blueprint", "blueprint": blueprint})
+    return {"mac": mac, "room": request.room}
+
+
 class ReplayRequest(BaseModel):
     room: str
     from_time: float

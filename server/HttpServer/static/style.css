@@ -729,3 +729,40 @@ footer {
     background: #fef3c7;
     color: #92400e;
 }
+
+.place-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.place-select {
+    font: inherit;
+    font-size: 12px;
+    padding: 4px 6px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+}
+
+.place-button {
+    font: inherit;
+    font-size: 12px;
+    padding: 5px 10px;
+    border: none;
+    border-radius: 6px;
+    background: #1d4ed8;
+    color: #fff;
+    cursor: pointer;
+}
+
+.place-button:disabled {
+    background: #94a3b8;
+    cursor: default;
+}
+
+.place-message {
+    font-size: 12px;
+    color: #92400e;
+}

@@ -3,6 +3,8 @@ const sensors = new Map();
 const roomLevels = new Map();
 const hazardReasons = new Map();
 const offlineSince = new Map();   // MAC -> time the hub reported the node offline
+const placementChoice = new Map(); // MAC -> room picked in a "Place in room" list, kept across re-renders
+let sensorRenderPending = false;  // a reading arrived while a room list was open
 
 const sensorList = document.getElementById("sensor-list");
 const roomList = document.getElementById("room-list");
@@ -294,7 +296,83 @@ function selectRoom(roomId) {
     refreshBuilding();
 }
 
+function placeableRooms() {
+    return Object.entries(currentBlueprint?.rooms || {})
+        .filter(([, room]) => !room.exit)
+        .sort(([, a], [, b]) => String(a.name).localeCompare(String(b.name)));
+}
+
+async function placeSensor(mac, roomId, button, message) {
+    button.disabled = true;
+    message.textContent = "Saving...";
+
+    try {
+        const response = await fetch("/api/devices", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mac, room: roomId })
+        });
+
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.detail || `HTTP ${response.status}`);
+        }
+
+        // The hub sends the updated blueprint to every dashboard, which re-renders the cards
+        placementChoice.delete(mac);
+    } catch (error) {
+        message.textContent = `Could not place node: ${error.message}`;
+        button.disabled = false;
+    }
+}
+
+function createPlacementControls(sensor) {
+    const form = createElement("div", "place-form");
+    const select = createElement("select", "place-select");
+    select.setAttribute("aria-label", `Room for node ${sensor.mac}`);
+    select.appendChild(new Option("Choose a room...", ""));
+
+    for (const [roomId, room] of placeableRooms()) {
+        select.appendChild(new Option(room.name || roomId, roomId));
+    }
+
+    select.value = placementChoice.get(sensor.mac) || "";
+
+    const button = createElement("button", "place-button", "Place in room");
+    button.type = "button";
+    button.disabled = !select.value;
+
+    const message = createElement("span", "place-message");
+
+    select.addEventListener("change", () => {
+        placementChoice.set(sensor.mac, select.value);
+        button.disabled = !select.value;
+    });
+
+    // Cards are rebuilt on every reading; wait until the list is closed
+    select.addEventListener("blur", () => {
+        if (sensorRenderPending) {
+            setTimeout(renderSensors, 0);
+        }
+    });
+
+    button.addEventListener("click", () => {
+        if (select.value) {
+            placeSensor(sensor.mac, select.value, button, message);
+        }
+    });
+
+    form.append(select, button, message);
+    return form;
+}
+
 function renderSensors() {
+    if (document.activeElement?.classList?.contains("place-select")) {
+        sensorRenderPending = true;
+        return;
+    }
+
+    sensorRenderPending = false;
     sensorList.replaceChildren();
     sensorCount.textContent = sensors.size;
 
@@ -369,9 +447,10 @@ function renderSensors() {
                 createElement(
                     "span",
                     "tag tag-unplaced",
-                    "Not placed in a room (not in the blueprint)"
+                    "Not placed in a room yet: its readings do not affect any room"
                 )
             );
+            card.appendChild(createPlacementControls(sensor));
         }
 
         // A silent node keeps its last values, so say clearly that they are stale
@@ -1497,6 +1576,13 @@ function connectWebSocket() {
 
         if (data.type === "reading") {
             updateSensor(data);
+        }
+
+        // A node was placed in a room (from this or another dashboard)
+        if (data.type === "blueprint" && data.blueprint) {
+            currentBlueprint = data.blueprint;
+            renderSensors();
+            refreshBuilding();
         }
 
         // The hub's node registry reports a node silent for 30 s, and its return

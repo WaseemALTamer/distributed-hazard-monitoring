@@ -205,6 +205,34 @@ class HazardEngine:
                     },
                 )
 
+    def assign_device(self, mac: str, room: str | None) -> None:
+        """
+        Move a node to another room (or out of every room with room=None).
+        Its last evaluation is removed from the old room, and the old room is
+        re-assessed straight away from the nodes still in it: the moved node is
+        no longer evidence about that room, so there is nothing to wait for.
+        """
+        normalized_mac = str(mac).strip().upper()
+        if room is None:
+            self._device_rooms.pop(normalized_mac, None)
+        else:
+            self._device_rooms[normalized_mac] = str(room)
+
+        for old_room, room_nodes in self._node_evaluations.items():
+            if old_room == room or normalized_mac not in room_nodes:
+                continue
+            del room_nodes[normalized_mac]
+
+            target_level = config.LEVEL_SAFE
+            target_reason = "node moved out of the room"
+            for candidate_level, candidate_reason in room_nodes.values():
+                if config.LEVEL_ORDER[candidate_level] > config.LEVEL_ORDER[target_level]:
+                    target_level, target_reason = candidate_level, candidate_reason
+
+            self._low_streaks[old_room] = []
+            self._transition_room(old_room, self.get_room_level(old_room), target_level, target_reason)
+            break
+
     def on_reading_updated(self, reading: dict[str, Any]) -> None:
         """Process a reading.updated event and update room hazard levels."""
         if not isinstance(reading, dict):
