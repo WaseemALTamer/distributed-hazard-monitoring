@@ -704,3 +704,28 @@ footer {
         flex: 1;
     }
 }
+
+
+/* Node offline (hub registry: silent for 30 s) and node not in the blueprint */
+.sensor-card.sensor-offline {
+    opacity: 0.6;
+    border-style: dashed;
+}
+
+.tag-offline,
+.tag-unplaced {
+    display: block;
+    width: fit-content;
+    margin-top: 8px;
+    font-weight: 700;
+}
+
+.tag-offline {
+    background: #e2e8f0;
+    color: #334155;
+}
+
+.tag-unplaced {
+    background: #fef3c7;
+    color: #92400e;
+}

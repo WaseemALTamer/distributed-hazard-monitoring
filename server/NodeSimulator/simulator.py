@@ -33,11 +33,14 @@ class Simulator:
         broadcast_ip: str = "255.255.255.255",
         port: int = 39394,
         bind_interface: str = "0.0.0.0",
+        first_mac: int = 1,
     ) -> None:
         if normal_nodes < 0 or dangerous_nodes < 0:
             raise ValueError("Node counts cannot be negative.")
         if interval <= 0:
             raise ValueError("interval must be greater than zero.")
+        if not 1 <= first_mac <= 0xFFFFFF:
+            raise ValueError("first_mac must be between 1 and 16777215.")
         if not 1 <= port <= 65535:
             raise ValueError("port must be between 1 and 65535.")
 
@@ -48,7 +51,7 @@ class Simulator:
         used_macs: set[int] = set()
 
         for i in range(1, normal_nodes + 1):
-            mac = VirtualNode.generate_mac_address(used_macs)
+            mac = VirtualNode.generate_mac_address(used_macs, first_mac)
             self.nodes.append(
                 NormalNode(
                     device_name=f"NODE-{i}",
@@ -57,7 +60,7 @@ class Simulator:
             )
 
         for i in range(1, dangerous_nodes + 1):
-            mac = VirtualNode.generate_mac_address(used_macs)
+            mac = VirtualNode.generate_mac_address(used_macs, first_mac)
             self.nodes.append(
                 DangerousNode(
                     device_name=f"DANGER-NODE-{i}",

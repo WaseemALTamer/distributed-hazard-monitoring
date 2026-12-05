@@ -59,6 +59,16 @@ hazard_engine: HazardEngine | None = None
 # The reading store (set when the hub starts; tests can replace it)
 store: ReadingStore | None = None
 
+# The node registry (set when the hub starts), used to tell a newly opened dashboard which nodes are offline
+registry: NodeRegistry | None = None
+
+
+def offline_nodes() -> dict[str, float]:
+    """MAC -> time last heard (Unix seconds) for every node the registry has marked offline."""
+    if registry is None:
+        return {}
+    return {mac: record["last_seen"] for mac, record in registry.nodes.items() if not record.get("online", True)}
+
 
 def current_levels() -> dict[str, str]:
     """
@@ -70,7 +80,7 @@ def current_levels() -> dict[str, str]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global hazard_engine, store
+    global hazard_engine, store, registry
     pending_tasks = set()
 
     def on_sensor_reading(reading: dict):
@@ -126,6 +136,7 @@ async def lifespan(app: FastAPI):
             "mac": event.get("mac"),
             "room": event.get("room"),
             "online": online,
+            "last_seen": event.get("last_seen"),
         })
 
     async def on_offline(event: dict):
@@ -154,6 +165,7 @@ async def lifespan(app: FastAPI):
         sender.close()
         store.close()
         store = None
+        registry = None
 
         if pending_tasks:
             await asyncio.gather(
@@ -278,7 +290,8 @@ async def websocket_endpoint(websocket: WebSocket):
             "type": "snapshot",
             "blueprint": get_blueprint(),
             "nodes": get_nodes(),
-            "levels": current_levels()   # real room levels from the hazard engine
+            "levels": current_levels(),  # real room levels from the hazard engine
+            "offline": offline_nodes()   # nodes silent for 30 s, so a new page shows them greyed out
         })
 
         while True:

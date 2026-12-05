@@ -2,6 +2,7 @@
 const sensors = new Map();
 const roomLevels = new Map();
 const hazardReasons = new Map();
+const offlineSince = new Map();   // MAC -> time the hub reported the node offline
 
 const sensorList = document.getElementById("sensor-list");
 const roomList = document.getElementById("room-list");
@@ -135,6 +136,45 @@ function addReading(container, label, value) {
     item.appendChild(createElement("strong", "", value));
 
     container.appendChild(item);
+}
+
+// Unix timestamps (seconds) become a local date and time; small test values stay as numbers
+function formatTime(ts) {
+    const seconds = Number(ts);
+
+    if (!Number.isFinite(seconds)) {
+        return "N/A";
+    }
+
+    if (seconds < 1e9) {
+        return String(ts);
+    }
+
+    return new Date(seconds * 1000).toLocaleString([], {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+    });
+}
+
+function normaliseMac(mac) {
+    return String(mac ?? "").replace(/[^0-9a-z]/gi, "").toUpperCase();
+}
+
+// Room the blueprint places a node in, or null when the node is not in the blueprint
+function sensorRoom(sensor) {
+    const devices = currentBlueprint?.devices || {};
+    const mac = normaliseMac(sensor.mac);
+
+    for (const [deviceMac, roomId] of Object.entries(devices)) {
+        if (normaliseMac(deviceMac) === mac) {
+            return roomId;
+        }
+    }
+
+    return null;
 }
 
 function getSensorStatus(sensor) {
@@ -272,9 +312,11 @@ function renderSensors() {
     for (const sensor of sensors.values()) {
         const status = getSensorStatus(sensor);
 
+        const offlineAt = offlineSince.get(sensor.mac);
+
         const card = createElement(
             "article",
-            `sensor-card ${status.className}`
+            `sensor-card ${status.className}${offlineAt ? " sensor-offline" : ""}`
         );
 
         const heading = createElement("div", "card-heading");
@@ -310,6 +352,38 @@ function renderSensors() {
 
         heading.appendChild(statusTag);
         card.appendChild(heading);
+
+        // Where the node is, so a node missing from the blueprint is obvious
+        const roomId = currentBlueprint ? sensorRoom(sensor) : null;
+
+        if (roomId) {
+            card.appendChild(
+                createElement(
+                    "p",
+                    "card-subtitle",
+                    `Room: ${currentBlueprint.rooms?.[roomId]?.name || roomId}`
+                )
+            );
+        } else if (currentBlueprint) {
+            card.appendChild(
+                createElement(
+                    "span",
+                    "tag tag-unplaced",
+                    "Not placed in a room (not in the blueprint)"
+                )
+            );
+        }
+
+        // A silent node keeps its last values, so say clearly that they are stale
+        if (offlineAt) {
+            card.appendChild(
+                createElement(
+                    "span",
+                    "tag tag-offline",
+                    `OFFLINE: last heard ${new Date(offlineAt).toLocaleTimeString()}, values below are the last received`
+                )
+            );
+        }
 
         const readings = createElement("div", "readings");
 
@@ -804,6 +878,7 @@ function updateSensor(reading) {
     }
 
     sensors.set(id, reading);
+    offlineSince.delete(id);      // a new reading means the node is back
     lastUpdate.textContent = new Date().toLocaleTimeString();
 
     renderSensors();
@@ -925,7 +1000,7 @@ function renderHistoryChart(container, readings, field, label, unit, colour) {
                 "text-anchor": labelPoint.x === left ? "start" : "end",
                 "font-size": 12,
                 fill: "#64748b"
-            }, labelPoint.ts)
+            }, formatTime(labelPoint.ts))
         );
     }
 
@@ -936,7 +1011,7 @@ function renderHistoryChart(container, readings, field, label, unit, colour) {
             "text-anchor": "middle",
             "font-size": 12,
             fill: "#64748b"
-        }, "Timestamp (raw API value)")
+        }, "Time of reading")
     );
 
     const pathData = points.map((point, index) => {
@@ -971,7 +1046,7 @@ function renderHistoryChart(container, readings, field, label, unit, colour) {
             svgElement(
                 "title",
                 {},
-                `${label}: ${point.value.toFixed(1)}${unit} at timestamp ${point.ts}`
+                `${label}: ${point.value.toFixed(1)}${unit} at ${formatTime(point.ts)}`
             )
         );
 
@@ -1165,7 +1240,7 @@ function renderReplayReading() {
         `Reading ${replayIndex + 1} of ${replayReadings.length}`;
 
     replayTimestamp.textContent =
-        `Timestamp: ${reading.ts ?? "N/A"}`;
+        `Time: ${formatTime(reading.ts)}`;
 
     replayValues.replaceChildren();
 
@@ -1226,23 +1301,24 @@ async function loadReplayPreview() {
     }
 
     if (fromValue === "" || toValue === "") {
-        resetReplay("Enter both timestamps.");
+        resetReplay("Enter both a start and an end time.");
         return;
     }
 
-    const fromTime = Number(fromValue);
-    const toTime = Number(toValue);
+    // datetime-local values are local times; the API uses Unix seconds
+    const fromTime = new Date(fromValue).getTime() / 1000;
+    const toTime = new Date(toValue).getTime() / 1000;
 
     if (
         !Number.isFinite(fromTime) ||
         !Number.isFinite(toTime)
     ) {
-        resetReplay("Both timestamps must be valid numbers.");
+        resetReplay("Both times must be valid dates and times.");
         return;
     }
 
     if (fromTime > toTime) {
-        resetReplay("The start timestamp must not exceed the end timestamp.");
+        resetReplay("The start time must not be after the end time.");
         return;
     }
 
@@ -1379,6 +1455,11 @@ function connectWebSocket() {
             sensors.clear();
             roomLevels.clear();
             hazardReasons.clear();
+            offlineSince.clear();
+
+            for (const [mac, lastSeen] of Object.entries(data.offline || {})) {
+                offlineSince.set(mac, Number(lastSeen) * 1000);
+            }
 
             currentBlueprint = data.blueprint || null;
 
@@ -1418,6 +1499,20 @@ function connectWebSocket() {
             updateSensor(data);
         }
 
+        // The hub's node registry reports a node silent for 30 s, and its return
+        if (data.type === "node" && data.mac) {
+            if (data.online) {
+                offlineSince.delete(data.mac);
+            } else {
+                offlineSince.set(
+                    data.mac,
+                    data.last_seen ? Number(data.last_seen) * 1000 : Date.now()
+                );
+            }
+
+            renderSensors();
+        }
+
         if (data.type === "hazard") {
             if (currentBlueprint?.rooms?.[data.room] && data.level) {
                 roomLevels.set(data.room, data.level);
@@ -1442,6 +1537,15 @@ function connectWebSocket() {
         websocket.close();
     };
 }
+
+function toLocalInput(date) {
+    const pad = value => String(value).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+// Replay defaults to the last 15 minutes
+replayTo.value = toLocalInput(new Date());
+replayFrom.value = toLocalInput(new Date(Date.now() - 15 * 60 * 1000));
 
 renderSensors();
 connectWebSocket();

@@ -215,6 +215,12 @@ class HazardEngine:
         if not mac:
             return
 
+        # A node that is not placed in a blueprint room (UNASSIGNED) cannot make a
+        # room dangerous or warn neighbours: there is no room to evacuate. Its
+        # readings are still stored and shown on the dashboard as "not placed".
+        if room == config.UNASSIGNED_ROOM or room not in self.room_levels:
+            return
+
         node_level, node_reason = self.evaluate_reading(reading)
         room_nodes = self._node_evaluations.setdefault(room, {})
         room_nodes[mac] = (node_level, node_reason)

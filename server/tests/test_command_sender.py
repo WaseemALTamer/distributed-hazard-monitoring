@@ -30,7 +30,7 @@ def test_packet_decodes_as_set_device_status():
 
 def test_command_is_sent_to_the_nodes_last_ip():
     bus, transport = EventBus(), FakeTransport()
-    sender = CommandSender(bus, {"02:00:00:00:00:02": "192.168.4.7"}.get, transport, port=39394)
+    sender = CommandSender(bus, {"02:00:00:00:00:02": "192.168.4.7"}.get, transport, port=39394, own_addresses=set())
     bus.publish("command.send", {"mac": "02:00:00:00:00:02",
                                  "command": config.COMMAND_SET_DEVICE_STATUS, "value": 16})
     assert transport.packets[0][1] == ("192.168.4.7", 39394)
@@ -46,6 +46,15 @@ def test_unknown_node_is_skipped_not_crashed():
     assert sender.skipped[0]["why"] == "no IP address known"
 
 
+def test_commands_to_the_hubs_own_address_are_skipped():
+    bus, transport = EventBus(), FakeTransport()
+    sender = CommandSender(bus, lambda mac: "10.77.18.6", transport, own_addresses={"10.77.18.6"})
+    bus.publish("command.send", {"mac": "02:00:00:00:00:02",
+                                 "command": config.COMMAND_SET_DEVICE_STATUS, "value": 16})
+    assert transport.packets == []
+    assert sender.skipped[0]["why"] == "address is the hub itself"
+
+
 def test_danger_in_one_room_warns_the_neighbouring_nodes():
     blueprint = {
         "rooms": {"A": {}, "B": {}, "C": {}},
@@ -55,7 +64,7 @@ def test_danger_in_one_room_warns_the_neighbouring_nodes():
     ips = {"02:00:00:00:00:01": "10.42.0.11", "02:00:00:00:00:02": "10.42.0.12", "02:00:00:00:00:03": "10.42.0.13"}
     bus, transport = EventBus(), FakeTransport()
     HazardEngine(bus=bus, blueprint=blueprint)
-    CommandSender(bus, ips.get, transport)
+    CommandSender(bus, ips.get, transport, own_addresses=set())
 
     bus.publish("reading.updated", {"mac": "02:00:00:00:00:02", "room": "B", "status": 2,
                                     "natural_gas": 20.0})          # B goes DANGER

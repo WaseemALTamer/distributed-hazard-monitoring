@@ -16,6 +16,7 @@ Packet layout (the same Message header every node already decodes):
 from __future__ import annotations
 
 import logging
+import socket
 import sys
 from pathlib import Path
 from typing import Any, Callable
@@ -32,6 +33,20 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 HUB_NAME = "HUB"
+
+
+def hub_addresses() -> set[str]:
+    """
+    IP addresses of this computer. Simulated nodes running on the hub's own
+    machine report the hub's address, and a command sent there would arrive
+    back at the hub's own receiver instead of at a node.
+    """
+    addresses = {"127.0.0.1", "0.0.0.0", "::1", "localhost"}
+    try:
+        addresses.update(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        pass
+    return addresses
 
 
 def encode_set_status(status: int) -> bytes:
@@ -55,11 +70,13 @@ class CommandSender:
         lookup_ip: Callable[[str], str | None],
         transport: Any,
         port: int = config.UDP_PORT,
+        own_addresses: set[str] | None = None,
     ) -> None:
         self.bus = bus
         self.lookup_ip = lookup_ip      # MAC -> last known IP (from the node registry)
         self.transport = transport      # the receiver's UDP socket, reused for sending
         self.port = port
+        self.own_addresses = hub_addresses() if own_addresses is None else set(own_addresses)
         self.sent: list[dict[str, Any]] = []      # log of commands sent (for tests and the report)
         self.skipped: list[dict[str, Any]] = []   # commands that could not be sent
         bus.subscribe("command.send", self.on_command)
@@ -77,6 +94,11 @@ class CommandSender:
             # the node has never reported, so the hub does not know where it is
             self.skipped.append({**command, "why": "no IP address known"})
             logger.info("Cannot send status %s to %s: no IP known yet", command.get("value"), mac)
+            return
+
+        if ip in self.own_addresses or ip.startswith("127."):
+            # a simulated node on the hub's own computer: it cannot receive commands
+            self.skipped.append({**command, "why": "address is the hub itself"})
             return
 
         packet = encode_set_status(command["value"])

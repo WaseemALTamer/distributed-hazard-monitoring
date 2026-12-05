@@ -217,3 +217,15 @@ def test_dangerous_packet_turns_room_danger_on_dashboard(monkeypatch):
             assert hazard["room"] == "A"
             assert hazard["level"] == "DANGER"
             assert "natural gas" in hazard["reason"]
+
+
+def test_snapshot_lists_offline_nodes_with_last_seen(monkeypatch):
+    """A dashboard opened after a node went silent must still show it offline, with when it was last heard."""
+    class FakeRegistry:
+        nodes = {"02:00:00:00:00:05": {"online": False, "last_seen": 1700000000.0},
+                 "02:00:00:00:00:06": {"online": True, "last_seen": 1700000100.0}}
+
+    monkeypatch.setattr(web_server, "registry", FakeRegistry())
+    with client.websocket_connect("/ws") as websocket:
+        snapshot = websocket.receive_json()
+    assert snapshot["offline"] == {"02:00:00:00:00:05": 1700000000.0}

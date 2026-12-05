@@ -312,3 +312,16 @@ def test_esp_own_danger_status_counts_as_danger():
     assert len(commands) == 1
     assert commands[0]["mac"] == "02:00:00:00:00:02"
     assert commands[0]["value"] == config.DEVICE_STATUS_WARNING
+
+
+def test_unassigned_node_does_not_raise_a_room_alarm():
+    """A node missing from the blueprint must not create an UNASSIGNED room or warn anyone."""
+    bus = _FallbackEventBus()
+    engine = HazardEngine(bus=bus, blueprint=SAMPLE_BLUEPRINT)
+    changes, commands = [], []
+    bus.subscribe("hazard.changed", changes.append)
+    bus.subscribe("command.send", commands.append)
+    bus.publish("reading.updated", {"mac": "02:00:00:00:00:99", "room": "UNASSIGNED",
+                                    "status": 17, "natural_gas": 50.0})
+    assert changes == [] and commands == []
+    assert "UNASSIGNED" not in engine.room_levels
