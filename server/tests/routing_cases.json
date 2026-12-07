@@ -1,5 +1,5 @@
 {
-  "_about": "Shared WP4 routing test cases. test_routing.py (Python) and test_routing.js (JavaScript) both run every case, so both versions must give the same answer. Building: the demo layout in config/blueprint.json. A case may carry its own small \"blueprint\" instead of the demo one.",
+  "_about": "Shared WP4 routing test cases. test_routing.py (Python) and test_routing.js (JavaScript) both run every case, so both versions must give the same answer. Building: the demo layout in config/blueprint.json. A case may carry its own small \"blueprint\" instead of the demo one. The two-floor cases show floors need no special code: a staircase is just a room joined to both floors.",
   "cases": [
     {
       "name": "all safe: Lab 1's nearest exit is the main exit",
@@ -217,6 +217,223 @@
         ],
         "cost": 5
       }
+    },
+    {
+      "name": "two floors, all safe: down the nearest stairs to the main exit",
+      "blueprint": {
+        "rooms": {
+          "F2A": {
+            "name": "Office 2A (floor 2)"
+          },
+          "F2C": {
+            "name": "Corridor 2 (floor 2)"
+          },
+          "S1": {
+            "name": "Stairs 1"
+          },
+          "S2": {
+            "name": "Stairs 2"
+          },
+          "F1C": {
+            "name": "Main corridor (floor 1)"
+          },
+          "EXIT1": {
+            "name": "Main exit",
+            "exit": true
+          },
+          "EXIT2": {
+            "name": "Side exit",
+            "exit": true
+          }
+        },
+        "connections": [
+          [
+            "F2A",
+            "F2C",
+            5
+          ],
+          [
+            "F2C",
+            "S1",
+            6
+          ],
+          [
+            "F2C",
+            "S2",
+            12
+          ],
+          [
+            "S1",
+            "F1C",
+            10
+          ],
+          [
+            "F1C",
+            "EXIT1",
+            3
+          ],
+          [
+            "S2",
+            "EXIT2",
+            10
+          ]
+        ]
+      },
+      "start": "F2A",
+      "levels": {},
+      "expected": {
+        "path": [
+          "F2A",
+          "F2C",
+          "S1",
+          "F1C",
+          "EXIT1"
+        ],
+        "cost": 24
+      }
+    },
+    {
+      "name": "two floors, stairs 1 in danger: use stairs 2 to the side exit",
+      "blueprint": {
+        "rooms": {
+          "F2A": {
+            "name": "Office 2A (floor 2)"
+          },
+          "F2C": {
+            "name": "Corridor 2 (floor 2)"
+          },
+          "S1": {
+            "name": "Stairs 1"
+          },
+          "S2": {
+            "name": "Stairs 2"
+          },
+          "F1C": {
+            "name": "Main corridor (floor 1)"
+          },
+          "EXIT1": {
+            "name": "Main exit",
+            "exit": true
+          },
+          "EXIT2": {
+            "name": "Side exit",
+            "exit": true
+          }
+        },
+        "connections": [
+          [
+            "F2A",
+            "F2C",
+            5
+          ],
+          [
+            "F2C",
+            "S1",
+            6
+          ],
+          [
+            "F2C",
+            "S2",
+            12
+          ],
+          [
+            "S1",
+            "F1C",
+            10
+          ],
+          [
+            "F1C",
+            "EXIT1",
+            3
+          ],
+          [
+            "S2",
+            "EXIT2",
+            10
+          ]
+        ]
+      },
+      "start": "F2A",
+      "levels": {
+        "S1": "DANGER"
+      },
+      "expected": {
+        "path": [
+          "F2A",
+          "F2C",
+          "S2",
+          "EXIT2"
+        ],
+        "cost": 27
+      }
+    },
+    {
+      "name": "two floors, both stairs in danger: no safe route from floor 2",
+      "blueprint": {
+        "rooms": {
+          "F2A": {
+            "name": "Office 2A (floor 2)"
+          },
+          "F2C": {
+            "name": "Corridor 2 (floor 2)"
+          },
+          "S1": {
+            "name": "Stairs 1"
+          },
+          "S2": {
+            "name": "Stairs 2"
+          },
+          "F1C": {
+            "name": "Main corridor (floor 1)"
+          },
+          "EXIT1": {
+            "name": "Main exit",
+            "exit": true
+          },
+          "EXIT2": {
+            "name": "Side exit",
+            "exit": true
+          }
+        },
+        "connections": [
+          [
+            "F2A",
+            "F2C",
+            5
+          ],
+          [
+            "F2C",
+            "S1",
+            6
+          ],
+          [
+            "F2C",
+            "S2",
+            12
+          ],
+          [
+            "S1",
+            "F1C",
+            10
+          ],
+          [
+            "F1C",
+            "EXIT1",
+            3
+          ],
+          [
+            "S2",
+            "EXIT2",
+            10
+          ]
+        ]
+      },
+      "start": "F2A",
+      "levels": {
+        "S1": "DANGER",
+        "S2": "DANGER"
+      },
+      "expected": null
     }
   ]
 }

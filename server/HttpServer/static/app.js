@@ -430,6 +430,22 @@ function renderRooms(blueprint) {
     }
 }
 
+function getCurrentRoute(blueprint) {
+    // WP4: no room selected yet, or routing.js not loaded, so no route to show
+    if (!selectedRoom || typeof findRoute !== "function") {
+        return null;
+    }
+
+    // Current level of every room, in the form findRoute expects
+    const levels = {};
+    for (const roomId of Object.keys(blueprint?.rooms || {})) {
+        levels[roomId] = getRoomLevel(roomId);
+    }
+
+    // Safest route from the selected room to the nearest exit (or null)
+    return findRoute(blueprint, levels, selectedRoom);
+}
+
 function renderFloorPlan(blueprint) {
     floorPlan.replaceChildren();
 
@@ -500,6 +516,17 @@ function renderFloorPlan(blueprint) {
 
     svg.classList.add("building-svg");
 
+    // WP4: work out the route once, then mark which connections it uses
+    const route = getCurrentRoute(blueprint);
+    // Each step of the route stored both ways round, e.g. "A|B" and "B|A"
+    const routeSteps = new Set();
+    if (route) {
+        for (let i = 0; i < route.path.length - 1; i++) {
+            routeSteps.add(`${route.path[i]}|${route.path[i + 1]}`);
+            routeSteps.add(`${route.path[i + 1]}|${route.path[i]}`);
+        }
+    }
+
     for (const connection of connections) {
         if (!Array.isArray(connection) || connection.length < 2) {
             continue;
@@ -522,6 +549,19 @@ function renderFloorPlan(blueprint) {
                 class: "floor-connection"
             })
         );
+
+        // WP4: if the route walks along this connection, draw it in blue on top
+        if (routeSteps.has(`${startId}|${endId}`)) {
+            svg.appendChild(
+                svgElement("line", {
+                    x1: start.x,
+                    y1: start.y,
+                    x2: end.x,
+                    y2: end.y,
+                    class: "floor-route"
+                })
+            );
+        }
 
         if (
             weight !== undefined &&
@@ -678,6 +718,30 @@ function renderFloorPlan(blueprint) {
     selectionLabel.style.color = "#1d4ed8";
 
     floorPlan.appendChild(selectionLabel);
+
+    // WP4: say the route in words under the plan (room names, no costs)
+    if (selectedRoom && rooms[selectedRoom]) {
+        let routeText;
+        if (!route) {
+            // Every way out is blocked by DANGER rooms
+            routeText = "No safe route found. Follow staff instructions.";
+        } else if (route.path.length === 1) {
+            // The selected room is itself an exit
+            routeText = `You are at an exit: ${rooms[selectedRoom].name || selectedRoom}`;
+        } else {
+            // Room names joined with arrows, e.g. Lab 1 → Main corridor → Main exit
+            routeText = "Your route: " + route.path
+                .map(roomId => rooms[roomId]?.name || roomId)
+                .join(" → ");
+        }
+
+        const routeLabel = createElement("p", "floor-route-text", routeText);
+        // Show "no safe route" in red
+        if (!route) {
+            routeLabel.classList.add("floor-route-none");
+        }
+        floorPlan.appendChild(routeLabel);
+    }
 
     floorPlan.appendChild(
         createElement(

@@ -53,3 +53,15 @@ def test_levels_are_not_changed():
     levels = {"B": "DANGER"}
     find_route(DEMO_BLUEPRINT, levels, "A")
     assert levels == {"B": "DANGER"}
+
+
+def test_dashboard_loads_routing_js_before_app_js():
+    # The web server and its test client (no "with", so the hub's UDP side does not start)
+    from fastapi.testclient import TestClient
+    from server.HttpServer.web_server import app
+    client = TestClient(app)
+    # The browser must be able to download routing.js
+    assert client.get("/static/routing.js").status_code == 200
+    # The dashboard page must load routing.js first, so findRoute exists when app.js runs
+    page = client.get("/").text
+    assert page.index("/static/routing.js") < page.index("/static/app.js")
