@@ -1,0 +1,222 @@
+{
+  "_about": "Shared WP4 routing test cases. test_routing.py (Python) and test_routing.js (JavaScript) both run every case, so both versions must give the same answer. Building: the demo layout in config/blueprint.json. A case may carry its own small \"blueprint\" instead of the demo one.",
+  "cases": [
+    {
+      "name": "all safe: Lab 1's nearest exit is the main exit",
+      "start": "A",
+      "levels": {},
+      "expected": {
+        "path": [
+          "A",
+          "B",
+          "EXIT1"
+        ],
+        "cost": 10
+      }
+    },
+    {
+      "name": "demo story: danger in main corridor, re-route via Lab 2 to fire exit",
+      "start": "A",
+      "levels": {
+        "B": "DANGER"
+      },
+      "expected": {
+        "path": [
+          "A",
+          "D",
+          "C",
+          "EXIT2"
+        ],
+        "cost": 19
+      }
+    },
+    {
+      "name": "warning in main corridor adds 50, so fire exit is cheaper",
+      "start": "A",
+      "levels": {
+        "B": "WARNING"
+      },
+      "expected": {
+        "path": [
+          "A",
+          "D",
+          "C",
+          "EXIT2"
+        ],
+        "cost": 19
+      }
+    },
+    {
+      "name": "warning in back corridor does not change Lab 1's route",
+      "start": "A",
+      "levels": {
+        "C": "WARNING"
+      },
+      "expected": {
+        "path": [
+          "A",
+          "B",
+          "EXIT1"
+        ],
+        "cost": 10
+      }
+    },
+    {
+      "name": "both corridors warning: cheapest is one corridor plus one penalty",
+      "start": "A",
+      "levels": {
+        "B": "WARNING",
+        "C": "WARNING"
+      },
+      "expected": {
+        "path": [
+          "A",
+          "B",
+          "EXIT1"
+        ],
+        "cost": 60
+      }
+    },
+    {
+      "name": "both corridors danger: no safe route",
+      "start": "A",
+      "levels": {
+        "B": "DANGER",
+        "C": "DANGER"
+      },
+      "expected": null
+    },
+    {
+      "name": "danger at the main exit itself: use the fire exit",
+      "start": "A",
+      "levels": {
+        "EXIT1": "DANGER"
+      },
+      "expected": {
+        "path": [
+          "A",
+          "D",
+          "C",
+          "EXIT2"
+        ],
+        "cost": 19
+      }
+    },
+    {
+      "name": "starting in a danger room still finds a way out",
+      "start": "B",
+      "levels": {
+        "B": "DANGER"
+      },
+      "expected": {
+        "path": [
+          "B",
+          "EXIT1"
+        ],
+        "cost": 5
+      }
+    },
+    {
+      "name": "start at an exit: already safe",
+      "start": "EXIT2",
+      "levels": {},
+      "expected": {
+        "path": [
+          "EXIT2"
+        ],
+        "cost": 0
+      }
+    },
+    {
+      "name": "Lab 2's nearest exit is the fire exit",
+      "start": "D",
+      "levels": {},
+      "expected": {
+        "path": [
+          "D",
+          "C",
+          "EXIT2"
+        ],
+        "cost": 14
+      }
+    },
+    {
+      "name": "Lab 2 with danger in back corridor goes via Lab 1 to main exit",
+      "start": "D",
+      "levels": {
+        "C": "DANGER"
+      },
+      "expected": {
+        "path": [
+          "D",
+          "A",
+          "B",
+          "EXIT1"
+        ],
+        "cost": 15
+      }
+    },
+    {
+      "name": "unknown start room: no route",
+      "start": "Z",
+      "levels": {},
+      "expected": null
+    },
+    {
+      "name": "UNKNOWN level counts as safe",
+      "start": "A",
+      "levels": {
+        "A": "SAFE",
+        "B": "UNKNOWN",
+        "C": "SAFE"
+      },
+      "expected": {
+        "path": [
+          "A",
+          "B",
+          "EXIT1"
+        ],
+        "cost": 10
+      }
+    },
+    {
+      "name": "tie between two exits: alphabetical room ID wins in both languages",
+      "blueprint": {
+        "rooms": {
+          "S": {
+            "name": "Start"
+          },
+          "X1": {
+            "name": "Exit one",
+            "exit": true
+          },
+          "X2": {
+            "name": "Exit two",
+            "exit": true
+          }
+        },
+        "connections": [
+          [
+            "S",
+            "X2",
+            5
+          ],
+          [
+            "S",
+            "X1",
+            5
+          ]
+        ]
+      },
+      "start": "S",
+      "levels": {},
+      "expected": {
+        "path": [
+          "S",
+          "X1"
+        ],
+        "cost": 5
+      }
+    }
+  ]
+}
