@@ -122,17 +122,17 @@ def test_natural_gas_20_is_danger():
 
 
 def test_carbon_monoxide_thresholds():
-    """Carbon monoxide -> WARNING at 5, DANGER at 15."""
+    """Carbon monoxide -> WARNING at 100, DANGER at 1000."""
     bus = _FallbackEventBus()
     engine = HazardEngine(bus=bus, blueprint=SAMPLE_BLUEPRINT)
 
     changes = []
     bus.subscribe("hazard.changed", changes.append)
 
-    bus.publish("reading.updated", make_reading(carbon_monoxide=6.0))
+    bus.publish("reading.updated", make_reading(carbon_monoxide=150.0))
     assert engine.get_room_level("A") == "WARNING"
 
-    bus.publish("reading.updated", make_reading(carbon_monoxide=18.0))
+    bus.publish("reading.updated", make_reading(carbon_monoxide=1200.0))
     assert engine.get_room_level("A") == "DANGER"
     assert len(changes) == 2
     assert "carbon monoxide" in changes[1]["reason"]

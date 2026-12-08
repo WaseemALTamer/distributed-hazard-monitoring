@@ -8,7 +8,8 @@ any exit, using the current hazard level of each room:
 
     DANGER   -> the room cannot be entered (the start room is the exception:
                 you are already in it and need to get out)
-    WARNING  -> entering the room costs WARNING_FACTOR times the edge weight
+    WARNING  -> entering the room adds WARNING_PENALTY (50) to the cost, so the
+                route avoids it whenever any safe way out exists (WP0 rule)
     SAFE / UNKNOWN -> normal edge weight
 
 This file only uses the standard library so it can be unit tested without
@@ -25,8 +26,9 @@ WARNING = "WARNING"
 DANGER = "DANGER"
 UNKNOWN = "UNKNOWN"
 
-# How much more expensive it is to walk through a WARNING room
-WARNING_FACTOR = 3.0
+# Extra cost for walking into a WARNING room (WP0: +50, not a multiplier,
+# so even a short WARNING room loses to a longer safe route)
+WARNING_PENALTY = 50.0
 
 
 # DeviceStatus codes from the protocol (see protocol/protocol.py)
@@ -183,7 +185,7 @@ def find_route(blueprint: dict, start: str, levels: dict[str, str] | None = None
             if level == DANGER:
                 continue  # never walk into a dangerous room
 
-            cost = weight * (WARNING_FACTOR if level == WARNING else 1.0)
+            cost = weight + (WARNING_PENALTY if level == WARNING else 0.0)
             new_distance = distance + cost
 
             if new_distance < distances.get(neighbour, float("inf")):

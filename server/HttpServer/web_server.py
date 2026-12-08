@@ -110,7 +110,6 @@ async def lifespan(app: FastAPI):
     # --- WP9 integration: join Hemish's registry and hazard engine to the running hub ---
     registry = NodeRegistry(bus=bus, blueprint=config.BLUEPRINT_PATH)  # listens to packet.received, publishes reading.updated
     hazard_engine = HazardEngine(bus=bus, blueprint=config.BLUEPRINT_PATH)  # listens to reading.updated, publishes hazard.changed
-    await registry.start_monitoring()                                 # start the 5-second offline check in the background
 
     # WP7: record every reading and every level change
     store = ReadingStore(config.DB_PATH, bus=bus, retention_days=config.RETENTION_DAYS)
@@ -149,6 +148,10 @@ async def lifespan(app: FastAPI):
     bus.subscribe("node.offline", on_offline)
     bus.subscribe("node.online", on_online)
 
+    # Start the 5-second offline check only now, after every handler above is subscribed,
+    # so no packet can arrive during this await before storage/commands/dashboard are listening (Hemish's review)
+    await registry.start_monitoring()
+
     try:
         yield
     finally:
@@ -166,6 +169,7 @@ async def lifespan(app: FastAPI):
         store.close()
         store = None
         registry = None
+        hazard_engine = None   # so current_levels() never returns stale levels after shutdown (Hemish's review)
 
         if pending_tasks:
             await asyncio.gather(

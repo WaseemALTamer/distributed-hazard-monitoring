@@ -48,7 +48,7 @@ def test_dangerous_node_generates_danger_readings_including_co():
         is_hazard = (
             info.carbon_dioxide >= 2500.0
             or info.natrual_gas >= 15.0
-            or info.carbon_monoxide >= 15.0
+            or info.carbon_monoxide >= 1000.0
             or (info.smoke >= 15.0 and info.carbon_dioxide >= 1500.0)
         )
         assert is_hazard

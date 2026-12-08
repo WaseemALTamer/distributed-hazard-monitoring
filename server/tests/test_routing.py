@@ -14,7 +14,7 @@ from server.HttpServer.routing import (
     DANGER,
     SAFE,
     WARNING,
-    WARNING_FACTOR,
+    WARNING_PENALTY,
     UNKNOWN,
     build_graph,
     compute_room_levels,
@@ -87,20 +87,24 @@ class TestFindRoute(unittest.TestCase):
         self.assertTrue(route["found"])
         self.assertEqual(route["path"], ["A", "B", "EXIT1"])
 
-    def test_warning_room_is_penalised(self):
-        # Through B costs 1*3 + 1 = 4 with B at WARNING, still cheaper than 8
-        route = find_route(SMALL, "A", {"B": WARNING})
+    def test_warning_penalty_is_50(self):
+        # WP0 contract: entering a WARNING room adds +50
+        self.assertEqual(WARNING_PENALTY, 50)
+
+    def test_warning_room_is_used_only_when_no_safe_route(self):
+        # C is DANGER, so the only way out is through WARNING room B: 1 + 50 + 1 = 52
+        route = find_route(SMALL, "A", {"B": WARNING, "C": DANGER})
         self.assertEqual(route["path"], ["A", "B", "EXIT1"])
-        self.assertEqual(route["cost"], 1 * WARNING_FACTOR + 1)
+        self.assertEqual(route["cost"], 1 + WARNING_PENALTY + 1)
         self.assertEqual(route["warnings"], ["B"])
 
-    def test_warning_penalty_can_change_the_route(self):
-        blueprint = json.loads(json.dumps(SMALL))
-        blueprint["connections"][0] = ["A", "B", 3]
-        # Safe: A-B-EXIT1 = 4 beats 8. WARNING on B: 3*3 + 1 = 10 > 8
-        self.assertEqual(find_route(blueprint, "A")["exit"], "EXIT1")
-        route = find_route(blueprint, "A", {"B": WARNING})
+    def test_short_warning_room_is_avoided_when_a_safe_route_exists(self):
+        # Safe: A-B-EXIT1 = 2 beats 8. With B at WARNING: 1 + 50 + 1 = 52 > 8,
+        # so the longer safe route is chosen (with x3 it was 4 < 8 and went through B)
+        self.assertEqual(find_route(SMALL, "A")["exit"], "EXIT1")
+        route = find_route(SMALL, "A", {"B": WARNING})
         self.assertEqual(route["path"], ["A", "C", "EXIT2"])
+        self.assertEqual(route["warnings"], [])
 
     def test_start_at_exit(self):
         route = find_route(SMALL, "EXIT1")

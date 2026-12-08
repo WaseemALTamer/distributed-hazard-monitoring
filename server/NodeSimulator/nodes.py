@@ -123,7 +123,7 @@ class DangerousNode(VirtualNode):
         elif hazard == "natural_gas":
             self.natrual_gas = round(random.uniform(15.0, 50.0), 2)
         elif hazard == "carbon_monoxide":
-            self.carbon_monoxide = round(random.uniform(15.0, 50.0), 2)
+            self.carbon_monoxide = round(random.uniform(1000.0, 5000.0), 2)   # above CO DANGER (1000)
         else:
             # Smoke danger requires CO2 >= 1500 per WP0/WP3 cross-check rule
             self.smoke = round(random.uniform(15.0, 50.0), 2)

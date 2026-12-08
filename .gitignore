@@ -19,3 +19,4 @@ Ground.ipynb
 # hub database (WP7) - never commit recorded data
 data/
 *.sqlite3
+*.db
