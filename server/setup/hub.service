@@ -1,15 +1,16 @@
 [Unit]
 Description=HazardHub Server (Distributed Hazard Monitoring)
-After=network-online.target NetworkManager.service
-Wants=network-online.target
+After=network.target NetworkManager.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=__HUB_USER__
 WorkingDirectory=__REPO_DIR__
 Environment="PYTHONUNBUFFERED=1"
+Environment="PYTHONPATH=__REPO_DIR__"
 Environment="UDP_PORT=39394"
-ExecStart=__REPO_DIR__/.venv/bin/uvicorn server.HttpServer.web_server:app --host 0.0.0.0 --port 8000
+ExecStart=__REPO_DIR__/.venv/bin/uvicorn server.HttpServer.web_server:app --host 0.0.0.0 --port __HUB_PORT__
 Restart=always
 RestartSec=3
 
