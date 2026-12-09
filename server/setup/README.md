@@ -93,7 +93,7 @@ Run the following checks once connected to **`HazardHub`** Wi-Fi and record the 
 
 | Test | Date | Result / Notes |
 | :--- | :--- | :--- |
-| Cold boot test (hotspot + page live within 2 min) | YYYY-MM-DD | *Pending micro-USB power cable* |
-| Clean SD re-flash & rebuild from this guide | YYYY-MM-DD | *Pending micro-USB power cable* |
-| 30-minute temperature check (`vcgencmd measure_temp`) | YYYY-MM-DD | *Pending micro-USB power cable* |
-| Cold-boot `timedatectl` clock check | YYYY-MM-DD | *Pending micro-USB power cable* |
+| Cold boot test (hotspot + page live within 2 min) | 2026-12-09 | **PASS** — `HazardHub` 2.4 GHz Wi-Fi live in **40.59 s** from power-on (target `< 120 s`); Monitoring Dashboard verified live at `http://10.42.0.1:8000` over `HazardHub` Wi-Fi |
+| Clean SD re-flash & rebuild from this guide | YYYY-MM-DD | *Pending final rebuild pass* |
+| 30-minute temperature check (`vcgencmd measure_temp`) | 2026-12-09 | **PASS** — **36.5 °C** at cold boot → **41.9 °C** after 30 min running (+5.4 °C, well below throttling limits) |
+| Cold-boot `timedatectl` clock check | 2026-12-09 | **Recorded** — reported `13:43:51` vs actual `13:48:53` (**5 min 2 s behind** real time; Pi has no RTC battery so clock pauses while powered off without internet/NTP) |
