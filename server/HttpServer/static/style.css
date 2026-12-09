@@ -319,6 +319,34 @@ footer {
     stroke-linecap: round;
 }
 
+.floor-route {
+    stroke: #2563eb;
+    stroke-width: 10;
+    stroke-linecap: round;
+    stroke-dasharray: 18 10;
+    opacity: 0.85;
+}
+
+.route-message {
+    margin: 8px 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.route-found {
+    background: #dbeafe;
+    color: #1e3a8a;
+    border-left: 6px solid #2563eb;
+}
+
+.route-none {
+    background: #fee2e2;
+    color: #991b1b;
+    border-left: 6px solid #dc2626;
+}
+
 .floor-weight-background {
     fill: #e2e8f0;
 }
@@ -675,4 +703,66 @@ footer {
     .replay-navigation button {
         flex: 1;
     }
+}
+
+
+/* Node offline (hub registry: silent for 30 s) and node not in the blueprint */
+.sensor-card.sensor-offline {
+    opacity: 0.6;
+    border-style: dashed;
+}
+
+.tag-offline,
+.tag-unplaced {
+    display: block;
+    width: fit-content;
+    margin-top: 8px;
+    font-weight: 700;
+}
+
+.tag-offline {
+    background: #e2e8f0;
+    color: #334155;
+}
+
+.tag-unplaced {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.place-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.place-select {
+    font: inherit;
+    font-size: 12px;
+    padding: 4px 6px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+}
+
+.place-button {
+    font: inherit;
+    font-size: 12px;
+    padding: 5px 10px;
+    border: none;
+    border-radius: 6px;
+    background: #1d4ed8;
+    color: #fff;
+    cursor: pointer;
+}
+
+.place-button:disabled {
+    background: #94a3b8;
+    cursor: default;
+}
+
+.place-message {
+    font-size: 12px;
+    color: #92400e;
 }

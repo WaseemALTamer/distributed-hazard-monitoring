@@ -15,3 +15,8 @@ Ground.ipynb
 .venv/
 
 .pytest_cache/
+
+# hub database (WP7) - never commit recorded data
+data/
+*.sqlite3
+*.db

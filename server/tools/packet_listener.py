@@ -1,6 +1,9 @@
 """
     simple script that opens a listnens on a network port for udp messages
     use this to digonise messages being recieved
+    (moved out of server/tests and renamed: pytest collected it as a test
+    because its name ended in _test.py, and it never exits)
+    run: python server/tools/packet_listener.py
 """
 
 

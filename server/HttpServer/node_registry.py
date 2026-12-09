@@ -94,6 +94,19 @@ class NodeRegistry:
         normalized_mac = str(mac).strip().upper()
         return self._device_rooms.get(normalized_mac, config.UNASSIGNED_ROOM)
 
+    def assign_device(self, mac: str, room: str | None) -> None:
+        """
+        Place a node in a room (or take it out with room=None) while the hub runs,
+        e.g. from the dashboard. The next reading from the node uses the new room.
+        """
+        normalized_mac = str(mac).strip().upper()
+        if room is None:
+            self._device_rooms.pop(normalized_mac, None)
+        else:
+            self._device_rooms[normalized_mac] = str(room)
+        if normalized_mac in self.nodes:
+            self.nodes[normalized_mac]["room"] = self.resolve_room(normalized_mac)
+
     def on_packet_received(self, data: dict[str, Any]) -> None:
         """
         Handle a packet_guard dict from "packet.received":

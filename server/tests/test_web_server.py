@@ -5,8 +5,19 @@ from fastapi.testclient import TestClient
 from generated.protocol import Message, Information, ContentType
 from server.HttpServer import web_server
 
+from server.HttpServer.storage import ReadingStore
+
 app = web_server.app
 client = TestClient(app)
+
+
+def seeded_store():
+    """The same three sample readings the endpoint used to hard-code, now stored in SQLite (WP7)."""
+    store = ReadingStore(":memory:")
+    store.add_reading({"mac": "02:00:00:00:00:01", "room": "A", "ts": 1000, "temperature": 21.5, "humidity": 40.0})
+    store.add_reading({"mac": "02:00:00:00:00:01", "room": "A", "ts": 2000, "temperature": 22.0, "humidity": 42.0})
+    store.add_reading({"mac": "02:00:00:00:00:02", "room": "B", "ts": 1500, "temperature": 23.0, "humidity": 45.0})
+    return store
 
 
 def test_get_nodes(monkeypatch):
@@ -48,7 +59,8 @@ def test_get_blueprint():
     assert data["rooms"]["EXIT1"]["exit"] is True
 
 
-def test_get_history():
+def test_get_history(monkeypatch):
+    monkeypatch.setattr(web_server, "store", seeded_store())
     response = client.get("/api/history?room=A")
     assert response.status_code == 200
 
@@ -57,7 +69,8 @@ def test_get_history():
     assert all(reading["room"] == "A" for reading in data)
 
 
-def test_get_history_time_range():
+def test_get_history_time_range(monkeypatch):
+    monkeypatch.setattr(web_server, "store", seeded_store())
     response = client.get("/api/history?room=A&from=1500&to=2500")
     assert response.status_code == 200
 
@@ -154,7 +167,8 @@ def test_udp_to_websocket_integration(monkeypatch):
             assert nodes[0]["humidity"] == 58.0
 
 
-def test_replay_api():
+def test_replay_api(monkeypatch):
+    monkeypatch.setattr(web_server, "store", seeded_store())
     response = client.post(
         "/api/replay",
         json={
@@ -203,3 +217,15 @@ def test_dangerous_packet_turns_room_danger_on_dashboard(monkeypatch):
             assert hazard["room"] == "A"
             assert hazard["level"] == "DANGER"
             assert "natural gas" in hazard["reason"]
+
+
+def test_snapshot_lists_offline_nodes_with_last_seen(monkeypatch):
+    """A dashboard opened after a node went silent must still show it offline, with when it was last heard."""
+    class FakeRegistry:
+        nodes = {"02:00:00:00:00:05": {"online": False, "last_seen": 1700000000.0},
+                 "02:00:00:00:00:06": {"online": True, "last_seen": 1700000100.0}}
+
+    monkeypatch.setattr(web_server, "registry", FakeRegistry())
+    with client.websocket_connect("/ws") as websocket:
+        snapshot = websocket.receive_json()
+    assert snapshot["offline"] == {"02:00:00:00:00:05": 1700000000.0}

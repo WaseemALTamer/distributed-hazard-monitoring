@@ -1,0 +1,23 @@
+# Runs the whole automated test suite on every push and pull request,
+# so a change that breaks another work package is caught before merging
+# (the software plan's rule: pytest must pass before any merge).
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r server/requirements.txt
+      - name: Run tests
+        env:
+          HUB_DB_PATH: ":memory:"
+        run: python -m pytest protocol/tests/test_protocal.py server/tests/test_*.py -v

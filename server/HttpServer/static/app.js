@@ -2,6 +2,9 @@
 const sensors = new Map();
 const roomLevels = new Map();
 const hazardReasons = new Map();
+const offlineSince = new Map();   // MAC -> time the hub reported the node offline
+const placementChoice = new Map(); // MAC -> room picked in a "Place in room" list, kept across re-renders
+let sensorRenderPending = false;  // a reading arrived while a room list was open
 
 const sensorList = document.getElementById("sensor-list");
 const roomList = document.getElementById("room-list");
@@ -41,6 +44,9 @@ const svgNamespace = "http://www.w3.org/2000/svg";
 let currentBlueprint = null;
 let selectedRoom = new URLSearchParams(window.location.search).get("room");
 let historyRequestId = 0;
+
+let currentRoute = null;
+let routeRequestId = 0;
 
 let replayReadings = [];
 let replayIndex = 0;
@@ -132,6 +138,45 @@ function addReading(container, label, value) {
     item.appendChild(createElement("strong", "", value));
 
     container.appendChild(item);
+}
+
+// Unix timestamps (seconds) become a local date and time; small test values stay as numbers
+function formatTime(ts) {
+    const seconds = Number(ts);
+
+    if (!Number.isFinite(seconds)) {
+        return "N/A";
+    }
+
+    if (seconds < 1e9) {
+        return String(ts);
+    }
+
+    return new Date(seconds * 1000).toLocaleString([], {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+    });
+}
+
+function normaliseMac(mac) {
+    return String(mac ?? "").replace(/[^0-9a-z]/gi, "").toUpperCase();
+}
+
+// Room the blueprint places a node in, or null when the node is not in the blueprint
+function sensorRoom(sensor) {
+    const devices = currentBlueprint?.devices || {};
+    const mac = normaliseMac(sensor.mac);
+
+    for (const [deviceMac, roomId] of Object.entries(devices)) {
+        if (normaliseMac(deviceMac) === mac) {
+            return roomId;
+        }
+    }
+
+    return null;
 }
 
 function getSensorStatus(sensor) {
@@ -251,7 +296,83 @@ function selectRoom(roomId) {
     refreshBuilding();
 }
 
+function placeableRooms() {
+    return Object.entries(currentBlueprint?.rooms || {})
+        .filter(([, room]) => !room.exit)
+        .sort(([, a], [, b]) => String(a.name).localeCompare(String(b.name)));
+}
+
+async function placeSensor(mac, roomId, button, message) {
+    button.disabled = true;
+    message.textContent = "Saving...";
+
+    try {
+        const response = await fetch("/api/devices", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mac, room: roomId })
+        });
+
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.detail || `HTTP ${response.status}`);
+        }
+
+        // The hub sends the updated blueprint to every dashboard, which re-renders the cards
+        placementChoice.delete(mac);
+    } catch (error) {
+        message.textContent = `Could not place node: ${error.message}`;
+        button.disabled = false;
+    }
+}
+
+function createPlacementControls(sensor) {
+    const form = createElement("div", "place-form");
+    const select = createElement("select", "place-select");
+    select.setAttribute("aria-label", `Room for node ${sensor.mac}`);
+    select.appendChild(new Option("Choose a room...", ""));
+
+    for (const [roomId, room] of placeableRooms()) {
+        select.appendChild(new Option(room.name || roomId, roomId));
+    }
+
+    select.value = placementChoice.get(sensor.mac) || "";
+
+    const button = createElement("button", "place-button", "Place in room");
+    button.type = "button";
+    button.disabled = !select.value;
+
+    const message = createElement("span", "place-message");
+
+    select.addEventListener("change", () => {
+        placementChoice.set(sensor.mac, select.value);
+        button.disabled = !select.value;
+    });
+
+    // Cards are rebuilt on every reading; wait until the list is closed
+    select.addEventListener("blur", () => {
+        if (sensorRenderPending) {
+            setTimeout(renderSensors, 0);
+        }
+    });
+
+    button.addEventListener("click", () => {
+        if (select.value) {
+            placeSensor(sensor.mac, select.value, button, message);
+        }
+    });
+
+    form.append(select, button, message);
+    return form;
+}
+
 function renderSensors() {
+    if (document.activeElement?.classList?.contains("place-select")) {
+        sensorRenderPending = true;
+        return;
+    }
+
+    sensorRenderPending = false;
     sensorList.replaceChildren();
     sensorCount.textContent = sensors.size;
 
@@ -269,9 +390,11 @@ function renderSensors() {
     for (const sensor of sensors.values()) {
         const status = getSensorStatus(sensor);
 
+        const offlineAt = offlineSince.get(sensor.mac);
+
         const card = createElement(
             "article",
-            `sensor-card ${status.className}`
+            `sensor-card ${status.className}${offlineAt ? " sensor-offline" : ""}`
         );
 
         const heading = createElement("div", "card-heading");
@@ -307,6 +430,39 @@ function renderSensors() {
 
         heading.appendChild(statusTag);
         card.appendChild(heading);
+
+        // Where the node is, so a node missing from the blueprint is obvious
+        const roomId = currentBlueprint ? sensorRoom(sensor) : null;
+
+        if (roomId) {
+            card.appendChild(
+                createElement(
+                    "p",
+                    "card-subtitle",
+                    `Room: ${currentBlueprint.rooms?.[roomId]?.name || roomId}`
+                )
+            );
+        } else if (currentBlueprint) {
+            card.appendChild(
+                createElement(
+                    "span",
+                    "tag tag-unplaced",
+                    "Not placed in a room yet: its readings do not affect any room"
+                )
+            );
+            card.appendChild(createPlacementControls(sensor));
+        }
+
+        // A silent node keeps its last values, so say clearly that they are stale
+        if (offlineAt) {
+            card.appendChild(
+                createElement(
+                    "span",
+                    "tag tag-offline",
+                    `OFFLINE: last heard ${new Date(offlineAt).toLocaleTimeString()}, values below are the last received`
+                )
+            );
+        }
 
         const readings = createElement("div", "readings");
 
@@ -557,6 +713,30 @@ function renderFloorPlan(blueprint) {
         }
     }
 
+    const route =
+        currentRoute?.found && currentRoute.start === selectedRoom
+            ? currentRoute.path
+            : [];
+
+    for (let i = 0; i < route.length - 1; i++) {
+        const start = roomPositions.get(route[i]);
+        const end = roomPositions.get(route[i + 1]);
+
+        if (!start || !end) {
+            continue;
+        }
+
+        svg.appendChild(
+            svgElement("line", {
+                x1: start.x,
+                y1: start.y,
+                x2: end.x,
+                y2: end.y,
+                class: "floor-route"
+            })
+        );
+    }
+
     for (const [id, room] of roomPositions) {
         const level = getRoomLevel(id);
         const colours = roomColours[level];
@@ -679,6 +859,10 @@ function renderFloorPlan(blueprint) {
 
     floorPlan.appendChild(selectionLabel);
 
+    if (selectedRoom && rooms[selectedRoom]) {
+        floorPlan.appendChild(renderRouteMessage(rooms));
+    }
+
     floorPlan.appendChild(
         createElement(
             "p",
@@ -686,6 +870,70 @@ function renderFloorPlan(blueprint) {
             "Colours show reported room levels. Connection weights are not verified distances. Not to scale."
         )
     );
+}
+
+function renderRouteMessage(rooms) {
+    const roomName = id => rooms[id]?.name || id;
+
+    if (!currentRoute || currentRoute.start !== selectedRoom) {
+        return createElement("p", "route-message", "Calculating route to the nearest safe exit...");
+    }
+
+    if (!currentRoute.found) {
+        return createElement(
+            "p",
+            "route-message route-none",
+            `NO SAFE ROUTE: ${currentRoute.reason || "no exit can be reached"}. Stay put and follow staff or emergency service instructions.`
+        );
+    }
+
+    let text = `Suggested route: ${currentRoute.path.map(roomName).join(" → ")}`;
+
+    if (currentRoute.warnings?.length) {
+        text += ` (passes WARNING: ${currentRoute.warnings.map(roomName).join(", ")})`;
+    }
+
+    text += ". Advisory only; this prototype is not a certified alarm system.";
+
+    return createElement("p", "route-message route-found", text);
+}
+
+async function loadRoute() {
+    const requestId = ++routeRequestId;
+    const start = selectedRoom;
+
+    if (!start || !currentBlueprint?.rooms?.[start]) {
+        currentRoute = null;
+        return;
+    }
+
+    let route;
+
+    try {
+        const response = await fetch(
+            `/api/route?from=${encodeURIComponent(start)}`
+        );
+
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        route = await response.json();
+    } catch {
+        route = {
+            found: false,
+            path: [],
+            reason: "the route could not be calculated (hub unreachable)"
+        };
+    }
+
+    // Ignore answers to older requests
+    if (requestId !== routeRequestId || !currentBlueprint) {
+        return;
+    }
+
+    currentRoute = { ...route, start };
+    renderFloorPlan(currentBlueprint);
 }
 
 function refreshBuilding() {
@@ -696,6 +944,9 @@ function refreshBuilding() {
     renderRooms(currentBlueprint);
     renderFloorPlan(currentBlueprint);
     renderDangerBanner();
+
+    // Recalculate the evacuation route whenever the building changes
+    loadRoute();
 }
 
 function updateSensor(reading) {
@@ -706,6 +957,7 @@ function updateSensor(reading) {
     }
 
     sensors.set(id, reading);
+    offlineSince.delete(id);      // a new reading means the node is back
     lastUpdate.textContent = new Date().toLocaleTimeString();
 
     renderSensors();
@@ -827,7 +1079,7 @@ function renderHistoryChart(container, readings, field, label, unit, colour) {
                 "text-anchor": labelPoint.x === left ? "start" : "end",
                 "font-size": 12,
                 fill: "#64748b"
-            }, labelPoint.ts)
+            }, formatTime(labelPoint.ts))
         );
     }
 
@@ -838,7 +1090,7 @@ function renderHistoryChart(container, readings, field, label, unit, colour) {
             "text-anchor": "middle",
             "font-size": 12,
             fill: "#64748b"
-        }, "Timestamp (raw API value)")
+        }, "Time of reading")
     );
 
     const pathData = points.map((point, index) => {
@@ -873,7 +1125,7 @@ function renderHistoryChart(container, readings, field, label, unit, colour) {
             svgElement(
                 "title",
                 {},
-                `${label}: ${point.value.toFixed(1)}${unit} at timestamp ${point.ts}`
+                `${label}: ${point.value.toFixed(1)}${unit} at ${formatTime(point.ts)}`
             )
         );
 
@@ -1067,7 +1319,7 @@ function renderReplayReading() {
         `Reading ${replayIndex + 1} of ${replayReadings.length}`;
 
     replayTimestamp.textContent =
-        `Timestamp: ${reading.ts ?? "N/A"}`;
+        `Time: ${formatTime(reading.ts)}`;
 
     replayValues.replaceChildren();
 
@@ -1128,23 +1380,24 @@ async function loadReplayPreview() {
     }
 
     if (fromValue === "" || toValue === "") {
-        resetReplay("Enter both timestamps.");
+        resetReplay("Enter both a start and an end time.");
         return;
     }
 
-    const fromTime = Number(fromValue);
-    const toTime = Number(toValue);
+    // datetime-local values are local times; the API uses Unix seconds
+    const fromTime = new Date(fromValue).getTime() / 1000;
+    const toTime = new Date(toValue).getTime() / 1000;
 
     if (
         !Number.isFinite(fromTime) ||
         !Number.isFinite(toTime)
     ) {
-        resetReplay("Both timestamps must be valid numbers.");
+        resetReplay("Both times must be valid dates and times.");
         return;
     }
 
     if (fromTime > toTime) {
-        resetReplay("The start timestamp must not exceed the end timestamp.");
+        resetReplay("The start time must not be after the end time.");
         return;
     }
 
@@ -1281,6 +1534,11 @@ function connectWebSocket() {
             sensors.clear();
             roomLevels.clear();
             hazardReasons.clear();
+            offlineSince.clear();
+
+            for (const [mac, lastSeen] of Object.entries(data.offline || {})) {
+                offlineSince.set(mac, Number(lastSeen) * 1000);
+            }
 
             currentBlueprint = data.blueprint || null;
 
@@ -1320,6 +1578,27 @@ function connectWebSocket() {
             updateSensor(data);
         }
 
+        // A node was placed in a room (from this or another dashboard)
+        if (data.type === "blueprint" && data.blueprint) {
+            currentBlueprint = data.blueprint;
+            renderSensors();
+            refreshBuilding();
+        }
+
+        // The hub's node registry reports a node silent for 30 s, and its return
+        if (data.type === "node" && data.mac) {
+            if (data.online) {
+                offlineSince.delete(data.mac);
+            } else {
+                offlineSince.set(
+                    data.mac,
+                    data.last_seen ? Number(data.last_seen) * 1000 : Date.now()
+                );
+            }
+
+            renderSensors();
+        }
+
         if (data.type === "hazard") {
             if (currentBlueprint?.rooms?.[data.room] && data.level) {
                 roomLevels.set(data.room, data.level);
@@ -1344,6 +1623,15 @@ function connectWebSocket() {
         websocket.close();
     };
 }
+
+function toLocalInput(date) {
+    const pad = value => String(value).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+// Replay defaults to the last 15 minutes
+replayTo.value = toLocalInput(new Date());
+replayFrom.value = toLocalInput(new Date(Date.now() - 15 * 60 * 1000));
 
 renderSensors();
 connectWebSocket();

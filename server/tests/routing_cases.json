@@ -1,0 +1,425 @@
+{
+  "_about": "Extra WP4 routing cases (Huzair, from wp4-routing, rewritten for the ten-location demo map and the +50 WARNING rule). Each case uses config/blueprint.json unless it carries its own small \"blueprint\". \"expected\" lists only the keys that must match find_route's result. The two-floor cases show floors need no special code: a staircase is a room joined to both floors.",
+  "cases": [
+    {
+      "name": "all safe: Lab 1 uses the North corridor to the main exit",
+      "start": "A",
+      "levels": {},
+      "expected": {
+        "found": true,
+        "path": [
+          "A",
+          "B",
+          "EXIT1"
+        ],
+        "cost": 13
+      }
+    },
+    {
+      "name": "demo story: North corridor DANGER re-routes Lab 1 to the fire exit",
+      "start": "A",
+      "levels": {
+        "B": "DANGER"
+      },
+      "expected": {
+        "found": true,
+        "path": [
+          "A",
+          "C",
+          "E",
+          "G",
+          "EXIT2"
+        ],
+        "cost": 25
+      }
+    },
+    {
+      "name": "North corridor WARNING (+50) is avoided because a safe route exists",
+      "start": "A",
+      "levels": {
+        "B": "WARNING"
+      },
+      "expected": {
+        "found": true,
+        "path": [
+          "A",
+          "C",
+          "E",
+          "G",
+          "EXIT2"
+        ],
+        "cost": 25
+      }
+    },
+    {
+      "name": "North and Central corridors DANGER: no safe route from Lab 1",
+      "start": "A",
+      "levels": {
+        "B": "DANGER",
+        "E": "DANGER"
+      },
+      "expected": {
+        "found": false
+      }
+    },
+    {
+      "name": "Office normally leaves by the South corridor",
+      "start": "D",
+      "levels": {},
+      "expected": {
+        "found": true,
+        "path": [
+          "D",
+          "G",
+          "EXIT2"
+        ],
+        "cost": 13
+      }
+    },
+    {
+      "name": "Office is a dead end: South corridor DANGER means no safe route",
+      "start": "D",
+      "levels": {
+        "G": "DANGER"
+      },
+      "expected": {
+        "found": false
+      }
+    },
+    {
+      "name": "Kitchen normally leaves through the Plant room",
+      "start": "F",
+      "levels": {},
+      "expected": {
+        "found": true,
+        "path": [
+          "F",
+          "H",
+          "EXIT2"
+        ],
+        "cost": 13
+      }
+    },
+    {
+      "name": "Kitchen with Plant room and North corridor DANGER goes via the South corridor",
+      "start": "F",
+      "levels": {
+        "H": "DANGER",
+        "B": "DANGER"
+      },
+      "expected": {
+        "found": true,
+        "path": [
+          "F",
+          "E",
+          "G",
+          "EXIT2"
+        ],
+        "cost": 19
+      }
+    },
+    {
+      "name": "starting in a DANGER room still finds a way out",
+      "start": "B",
+      "levels": {
+        "B": "DANGER"
+      },
+      "expected": {
+        "found": true,
+        "path": [
+          "B",
+          "EXIT1"
+        ],
+        "cost": 8
+      }
+    },
+    {
+      "name": "both exits DANGER: no safe route",
+      "start": "A",
+      "levels": {
+        "EXIT1": "DANGER",
+        "EXIT2": "DANGER"
+      },
+      "expected": {
+        "found": false
+      }
+    },
+    {
+      "name": "UNKNOWN level counts as safe",
+      "start": "A",
+      "levels": {
+        "B": "UNKNOWN"
+      },
+      "expected": {
+        "found": true,
+        "path": [
+          "A",
+          "B",
+          "EXIT1"
+        ],
+        "cost": 13
+      }
+    },
+    {
+      "name": "tie between two exits: alphabetical room ID wins",
+      "blueprint": {
+        "rooms": {
+          "S": {
+            "name": "Start"
+          },
+          "X1": {
+            "name": "Exit one",
+            "exit": true
+          },
+          "X2": {
+            "name": "Exit two",
+            "exit": true
+          }
+        },
+        "connections": [
+          [
+            "S",
+            "X2",
+            5
+          ],
+          [
+            "S",
+            "X1",
+            5
+          ]
+        ]
+      },
+      "start": "S",
+      "levels": {},
+      "expected": {
+        "found": true,
+        "path": [
+          "S",
+          "X1"
+        ],
+        "cost": 5
+      }
+    },
+    {
+      "name": "two floors, all safe: down the nearest stairs to the main exit",
+      "blueprint": {
+        "rooms": {
+          "F2A": {
+            "name": "Office 2A (floor 2)"
+          },
+          "F2C": {
+            "name": "Corridor 2 (floor 2)"
+          },
+          "S1": {
+            "name": "Stairs 1"
+          },
+          "S2": {
+            "name": "Stairs 2"
+          },
+          "F1C": {
+            "name": "Main corridor (floor 1)"
+          },
+          "EXIT1": {
+            "name": "Main exit",
+            "exit": true
+          },
+          "EXIT2": {
+            "name": "Side exit",
+            "exit": true
+          }
+        },
+        "connections": [
+          [
+            "F2A",
+            "F2C",
+            5
+          ],
+          [
+            "F2C",
+            "S1",
+            6
+          ],
+          [
+            "F2C",
+            "S2",
+            12
+          ],
+          [
+            "S1",
+            "F1C",
+            10
+          ],
+          [
+            "F1C",
+            "EXIT1",
+            3
+          ],
+          [
+            "S2",
+            "EXIT2",
+            10
+          ]
+        ]
+      },
+      "start": "F2A",
+      "levels": {},
+      "expected": {
+        "found": true,
+        "path": [
+          "F2A",
+          "F2C",
+          "S1",
+          "F1C",
+          "EXIT1"
+        ],
+        "cost": 24
+      }
+    },
+    {
+      "name": "two floors, Stairs 1 DANGER: use Stairs 2 to the side exit",
+      "blueprint": {
+        "rooms": {
+          "F2A": {
+            "name": "Office 2A (floor 2)"
+          },
+          "F2C": {
+            "name": "Corridor 2 (floor 2)"
+          },
+          "S1": {
+            "name": "Stairs 1"
+          },
+          "S2": {
+            "name": "Stairs 2"
+          },
+          "F1C": {
+            "name": "Main corridor (floor 1)"
+          },
+          "EXIT1": {
+            "name": "Main exit",
+            "exit": true
+          },
+          "EXIT2": {
+            "name": "Side exit",
+            "exit": true
+          }
+        },
+        "connections": [
+          [
+            "F2A",
+            "F2C",
+            5
+          ],
+          [
+            "F2C",
+            "S1",
+            6
+          ],
+          [
+            "F2C",
+            "S2",
+            12
+          ],
+          [
+            "S1",
+            "F1C",
+            10
+          ],
+          [
+            "F1C",
+            "EXIT1",
+            3
+          ],
+          [
+            "S2",
+            "EXIT2",
+            10
+          ]
+        ]
+      },
+      "start": "F2A",
+      "levels": {
+        "S1": "DANGER"
+      },
+      "expected": {
+        "found": true,
+        "path": [
+          "F2A",
+          "F2C",
+          "S2",
+          "EXIT2"
+        ],
+        "cost": 27
+      }
+    },
+    {
+      "name": "two floors, both stairs DANGER: no safe route from floor 2",
+      "blueprint": {
+        "rooms": {
+          "F2A": {
+            "name": "Office 2A (floor 2)"
+          },
+          "F2C": {
+            "name": "Corridor 2 (floor 2)"
+          },
+          "S1": {
+            "name": "Stairs 1"
+          },
+          "S2": {
+            "name": "Stairs 2"
+          },
+          "F1C": {
+            "name": "Main corridor (floor 1)"
+          },
+          "EXIT1": {
+            "name": "Main exit",
+            "exit": true
+          },
+          "EXIT2": {
+            "name": "Side exit",
+            "exit": true
+          }
+        },
+        "connections": [
+          [
+            "F2A",
+            "F2C",
+            5
+          ],
+          [
+            "F2C",
+            "S1",
+            6
+          ],
+          [
+            "F2C",
+            "S2",
+            12
+          ],
+          [
+            "S1",
+            "F1C",
+            10
+          ],
+          [
+            "F1C",
+            "EXIT1",
+            3
+          ],
+          [
+            "S2",
+            "EXIT2",
+            10
+          ]
+        ]
+      },
+      "start": "F2A",
+      "levels": {
+        "S1": "DANGER",
+        "S2": "DANGER"
+      },
+      "expected": {
+        "found": false
+      }
+    }
+  ]
+}

@@ -48,7 +48,7 @@ def test_dangerous_node_generates_danger_readings_including_co():
         is_hazard = (
             info.carbon_dioxide >= 2500.0
             or info.natrual_gas >= 15.0
-            or info.carbon_monoxide >= 15.0
+            or info.carbon_monoxide >= 1000.0
             or (info.smoke >= 15.0 and info.carbon_dioxide >= 1500.0)
         )
         assert is_hazard
@@ -74,3 +74,13 @@ def test_simulator_live_command_toggles_node_between_normal_and_danger():
         assert sim.nodes[1].device_name == original_name
         assert sim.nodes[1].mac_address == original_mac
         assert sim.nodes[1].status == DeviceStatus.NORMAL
+
+
+def test_first_mac_lets_two_simulators_run_without_clashing():
+    """--first-mac: a second simulator starting at 21 never reuses the first one's node MACs."""
+    with Simulator(normal_nodes=2, dangerous_nodes=1) as first, \
+         Simulator(normal_nodes=2, dangerous_nodes=1, first_mac=21) as second:
+        a = {node.mac_address for node in first.nodes}
+        b = {node.mac_address for node in second.nodes}
+    assert a == {0x020000000001, 0x020000000002, 0x020000000003}
+    assert min(b) == 0x020000000015 and not (a & b)
