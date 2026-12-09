@@ -24,6 +24,7 @@ from server.HttpServer import config                        # Hemish's settings 
 from server.HttpServer.routing import find_route            # WP4: Dijkstra evacuation routing
 from server.HttpServer.storage import ReadingStore          # WP7: SQLite recording of every reading
 from server.HttpServer.command_sender import CommandSender  # hub -> node SetDeviceStatus commands
+from server.HttpServer.hub_clock import hub_clock            # corrected clock (the Pi has no RTC battery)
 
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -107,12 +108,17 @@ async def lifespan(app: FastAPI):
 
     app.state.udp_transport = transport
 
+    # Pi clock fix: subscribe BEFORE the registry, so the very first packet
+    # corrects the hub clock before any node is recorded (the Pi has no RTC battery)
+    hub_clock.reset()
+    bus.subscribe("packet.received", hub_clock.on_packet_received)
+
     # --- WP9 integration: join Hemish's registry and hazard engine to the running hub ---
-    registry = NodeRegistry(bus=bus, blueprint=config.BLUEPRINT_PATH)  # listens to packet.received, publishes reading.updated
+    registry = NodeRegistry(bus=bus, blueprint=config.BLUEPRINT_PATH, clock=hub_clock.now)  # listens to packet.received, publishes reading.updated
     hazard_engine = HazardEngine(bus=bus, blueprint=config.BLUEPRINT_PATH)  # listens to reading.updated, publishes hazard.changed
 
     # WP7: record every reading and every level change
-    store = ReadingStore(config.DB_PATH, bus=bus, retention_days=config.RETENTION_DAYS)
+    store = ReadingStore(config.DB_PATH, bus=bus, retention_days=config.RETENTION_DAYS, clock=hub_clock.now)
 
     # Hub -> node: send the hazard engine's neighbour warnings to the real nodes
     def node_ip(mac: str):
@@ -160,6 +166,7 @@ async def lifespan(app: FastAPI):
         # Shut down the WP3 parts cleanly and take them off the bus,
         # so restarting the hub (or running tests) never leaves old copies listening
         await registry.stop_monitoring()
+        bus.unsubscribe("packet.received", hub_clock.on_packet_received)
         bus.unsubscribe("packet.received", registry.on_packet_received)
         bus.unsubscribe("reading.updated", hazard_engine.on_reading_updated)
         bus.unsubscribe("hazard.changed", on_hazard_changed)
