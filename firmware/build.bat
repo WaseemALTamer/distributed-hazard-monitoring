@@ -1,7 +1,7 @@
 @echo off
 
 
-set "TARGET=SensorNode"
+set "TARGET=VirtualNode"
 
 
 set "ROOT=%~dp0"
