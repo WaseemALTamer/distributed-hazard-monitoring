@@ -72,9 +72,6 @@ namespace DeviceStatusManager{
 
 
     void network_set_status(SetDeviceStatus content, IPAddress senderIP, uint16_t senderPort){
-        // a node that has latched DANGER itself must not be downgraded by the
-        // hub's neighbour WARNING for another room (R-SEQ-4: DANGER latches)
-        if (content.status == DEVICE_STATUS_WARNING && current_state == DEVICE_STATUS_DANGER) return;
         set_status(content.status);
     }
 
@@ -129,6 +126,12 @@ namespace DeviceStatusManager{
             return;
         }
 
+        // check danger
+        if(current_state == DEVICE_STATUS_WARNING){
+            // we intentionally get our self stuck in danger state
+            set_status(DEVICE_STATUS_DANGER);
+            return; 
+        }
 
         // last check nothing all the other checks passed 
         // meaning we need to go to normal status

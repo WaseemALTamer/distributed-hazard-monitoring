@@ -73,6 +73,35 @@ namespace SensorManager{
 
 
 
+    float randomFloat(float min, float max) {
+        return random(min * 100, max * 100) / 100.0f;
+    }
+
+
+
+    void generateNormalReadings() {
+        float temp_base = 22.0f;
+        float humidity_base = 55.0f;
+        float co2_base = 400.0f;
+        //float gas_base = 0.1f;
+        //float co_base = 0.1f;
+        //float smoke_base = 0.05f;
+
+        float temp_increment = randomFloat(-1.0f, 1.0f);
+        float humidity_increment = randomFloat(-3.0f, 3.0f);
+        float co2_increment = randomFloat(-50.0f, 50.0f);
+        //float gas_increment = randomFloat(0.0f, 0.4f);
+        //float co_increment = randomFloat(0.0f, 0.4f);
+        //float smoke_increment = randomFloat(-0.03f, 0.2f);
+
+        temperature = temp_base + temp_increment;
+        humidity = humidity_base + humidity_increment;
+        carbon_dioxide = co2_base + co2_increment;
+        //natrual_gas = gas_base + gas_increment;
+        //carbon_monoxide = co_base + co_increment;
+        //smoke = smoke_base + smoke_increment;
+    }
+
     // the get estimate functions needs to be verfied tested
     // and potentially rewritten to be more accurate
 
@@ -118,6 +147,8 @@ namespace SensorManager{
         current_delta_time += tick_controller.get_elapsed();
         if (current_delta_time <= 0.5) return;
         current_delta_time = 0;
+
+        generateNormalReadings(); // generate the readings for the sensor that doesnt work
 
         int rawSmoke = analogRead(SENSOR_SMOKE_PIN);
         int rawCO = analogRead(SENSOR_CARBON_MONOXIDE_PIN);
