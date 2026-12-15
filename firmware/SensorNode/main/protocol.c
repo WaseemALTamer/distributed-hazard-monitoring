@@ -72,7 +72,7 @@ const uint8_t *discovery_decode(Discovery *msg, const uint8_t *buffer, size_t *b
 
 uint8_t *information_encode(const Information *msg, uint8_t *buffer, size_t *buffer_size)
 {
-    if (*buffer_size < 21)
+    if (*buffer_size < 25)
         return NULL;
 
     size_t offset = 0;
@@ -103,7 +103,7 @@ uint8_t *information_encode(const Information *msg, uint8_t *buffer, size_t *buf
 
 const uint8_t *information_decode(Information *msg, const uint8_t *buffer, size_t *buffer_size)
 {
-    if (*buffer_size < 21)
+    if (*buffer_size < 25)
         return NULL;
 
     size_t offset = 0;
@@ -188,7 +188,7 @@ const uint8_t *message_decode(Message *msg, const uint8_t *buffer, size_t *buffe
 
 uint8_t *set_date_time_encode(const SetDateTime *msg, uint8_t *buffer, size_t *buffer_size)
 {
-    if (*buffer_size < 6)
+    if (*buffer_size < 9)
         return NULL;
 
     size_t offset = 0;
@@ -212,7 +212,7 @@ uint8_t *set_date_time_encode(const SetDateTime *msg, uint8_t *buffer, size_t *b
 
 const uint8_t *set_date_time_decode(SetDateTime *msg, const uint8_t *buffer, size_t *buffer_size)
 {
-    if (*buffer_size < 6)
+    if (*buffer_size < 9)
         return NULL;
 
     size_t offset = 0;

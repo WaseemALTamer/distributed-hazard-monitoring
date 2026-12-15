@@ -166,13 +166,6 @@ namespace SensorManager{
         
         //Serial.println(natrual_gas);
 
-
-        SensorEnvironment::loop(); // run the sensor Enviroment loop to get the new data
-
-        // copy the values fro the sensor now
-        humidity = SensorEnvironment::humidity;
-        temperature = SensorEnvironment::temperature;
-        carbon_dioxide = SensorEnvironment::carbon_dioxide;
     }
 
 

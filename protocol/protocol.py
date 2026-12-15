@@ -290,7 +290,7 @@ class SetDateTime(MessageBase):
     month:int = 0
     year:int = 0
     
-    __size__ = 6
+    __size__ = 9
     __fields__ = {
         "seconds": (int, 1),
         "minutes": (int, 1),
