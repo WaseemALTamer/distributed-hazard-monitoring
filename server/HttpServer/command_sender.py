@@ -114,3 +114,4 @@ class CommandSender:
 
     def close(self) -> None:
         self.bus.unsubscribe("command.send", self.on_command)
+        

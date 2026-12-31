@@ -67,9 +67,9 @@ namespace SensorManager{
         float temp_base = 37;
         float humidity_base = 20;
         float co2_base = 3000;
-        float gas_base = 2.5;
-        float co_base = 2.3;
-        float smoke_base = 2.2;
+        float gas_base = 17.5;
+        float co_base = 1002.3;
+        float smoke_base = 20.2;
 
         float temp_increment = randomFloat(-1.0f, 1.0f);
         float humidity_increment = randomFloat(-3.0f, 3.0f);
